@@ -4375,7 +4375,6 @@ export function ActiveSession() {
   const [lowCreditsWarningDismissed, setLowCreditsWarningDismissed] = useState(false);
   const [showOutOfCredits, setShowOutOfCredits] = useState(false);
   const [showLowMinutesModal, setShowLowMinutesModal] = useState(false);
-  const [hasShownLowMinutesModal, setHasShownLowMinutesModal] = useState(false);
   const [isBuyingMoreMinutes, setIsBuyingMoreMinutes] = useState(false);
   const previousConnectionQuality = useRef(connectionQuality);
 
@@ -5432,21 +5431,13 @@ export function ActiveSession() {
       if (showLowCreditsWarning) setShowLowCreditsWarning(false);
       if (lowCreditsWarningDismissed) setLowCreditsWarningDismissed(false);
     }
-    if (remainingWholeMinutes === null) return;
-    if (
-      remainingWholeMinutes > 0 &&
-      remainingWholeMinutes <= 3 &&
-      !hasShownLowMinutesModal
-    ) {
-      setShowLowMinutesModal(true);
-      setHasShownLowMinutesModal(true);
-    }
+    // The low-minutes modal ("No minutes remaining") no longer opens automatically in the final
+    // 3 minutes: it interrupted members mid-conversation. The countdown, expiry popup and
+    // Add More Time hold are unaffected.
   }, [
-    remainingWholeMinutes,
     projectedAccountRemainingWholeMinutes,
     showLowCreditsWarning,
     lowCreditsWarningDismissed,
-    hasShownLowMinutesModal,
   ]);
 
   useEffect(() => {

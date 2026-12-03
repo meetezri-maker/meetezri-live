@@ -916,3 +916,52 @@ describe("existing flows with the feature on", () => {
     expect(h.toastInfo).not.toHaveBeenCalled();
   });
 });
+
+describe("final minutes without the low-minutes popup", () => {
+  /** Any of the LowMinutesWarning headings or leads, whatever the membership or urgency. */
+  const expectNoLowMinutesPopup = () => {
+    expect(screen.queryByText("No minutes remaining")).toBeNull();
+    expect(screen.queryByText("You've used your Discover minutes")).toBeNull();
+    expect(screen.queryByText("Running low on minutes")).toBeNull();
+    expect(screen.queryByText(/running low on/i)).toBeNull();
+  };
+
+  it("does not interrupt at 2:00, 1:00 or 0:30 left, and still ends at zero (flag off)", async () => {
+    vi.stubEnv("VITE_SESSION_EXTENSIONS_ENABLED", "");
+    const client = await startSession({ minutes: 5 });
+
+    await tick(3 * 60_000); // 2:00 left
+    expectNoLowMinutesPopup();
+    await tick(60_000); // 1:00 left
+    expectNoLowMinutesPopup();
+    await tick(30_000); // 0:30 left
+    expectNoLowMinutesPopup();
+    expect(client.disconnect).not.toHaveBeenCalled();
+    expect(h.sessions.end).not.toHaveBeenCalled();
+
+    await tick(30_050); // 0:00
+    await flush();
+
+    expectNoLowMinutesPopup();
+    expect(screen.getByRole("button", { name: "Return to Dashboard" })).toBeTruthy();
+    expect(client.disconnect).toHaveBeenCalled();
+    expect(h.sessions.end).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not interrupt in the final 3 minutes and still offers Add more time at zero", async () => {
+    await startSession({ minutes: 5 });
+
+    await tick(3 * 60_000); // 2:00 left
+    expectNoLowMinutesPopup();
+    await tick(60_000); // 1:00 left
+    expectNoLowMinutesPopup();
+    await tick(30_000); // 0:30 left
+    expectNoLowMinutesPopup();
+    expect(addButton()).toBeNull();
+
+    await tick(30_050); // 0:00
+    expectNoLowMinutesPopup();
+    expect(addButton()).toBeTruthy();
+    expect(screen.getByRole("button", { name: END_LABEL })).toBeTruthy();
+  });
+});
