@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -20,6 +21,22 @@ import {
 import { FOUNDING_CIRCLE, FOUNDING_FORM, SECTION_IDS } from "./prelaunch.content";
 import { trackPrelaunchEvent } from "./prelaunch.analytics";
 
+/**
+ * UI-127: keeps this dialog on its approved dark styling when a visitor has
+ * saved the light appearance. The global light rules repaint `.solace-landing`
+ * (its background, tokens and every `.text-white` descendant) and the shared
+ * modal shell adds a light panel, but the form's labels, inputs and error text
+ * are dark-surface colours, so they turned light-on-light. Every value here is
+ * what the dialog already renders in the default dark appearance, so dark mode
+ * is unchanged; `!` lets these page-local utilities outrank the global light
+ * overrides (layered `!important` beats unlayered `!important`).
+ */
+const SIGNUP_DIALOG_KEEP_DARK = [
+  "!border-white/10 !bg-[#080b1a]/95 !bg-none !shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]",
+  "[--solace-ds-text:#f7f3ff]! [--solace-ds-text-muted:#a7a1b8]! ![color:var(--solace-ds-text)]",
+  "[&_.text-white]:!text-white",
+].join(" ");
+
 interface FoundingMemberSignupContextValue {
   /** Opens the shared signup flow. `origin` is analytics context only. */
   openSignup: (origin: string) => void;
@@ -32,12 +49,14 @@ const FoundingMemberSignupContext = createContext<FoundingMemberSignupContextVal
  *
  * Every primary CTA on the page calls `openSignup`, which presents the same
  * `FoundingMemberForm` used inline in Section 8 — there is deliberately no
- * second conversion path. Radix Dialog supplies focus trapping, Escape handling,
- * and focus restoration to the triggering button.
+ * second conversion path. Radix Dialog supplies focus trapping and Escape
+ * handling; `openerRef` restores focus to the triggering button on close.
  */
 export function FoundingMemberSignupProvider({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [origin, setOrigin] = useState("unknown");
+  /** UI-128: the control that opened the dialog, so focus can return to it on close. */
+  const openerRef = useRef<HTMLElement | null>(null);
 
   const openSignup = useCallback((nextOrigin: string) => {
     setOrigin(nextOrigin);
@@ -53,6 +72,10 @@ export function FoundingMemberSignupProvider({ children }: { children: ReactNode
       return;
     }
 
+    // Radix only restores focus to a <DialogTrigger>; every CTA opens this dialog
+    // programmatically, so remember the focused opener (as FounderVideoModal does).
+    const active = document.activeElement;
+    openerRef.current = active instanceof HTMLElement && active !== document.body ? active : null;
     setOpen(true);
   }, []);
 
@@ -64,15 +87,23 @@ export function FoundingMemberSignupProvider({ children }: { children: ReactNode
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
-          className="solace-landing max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto overscroll-contain border-white/10 bg-[#080b1a]/95 backdrop-blur-2xl"
+          className={`solace-landing max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto overscroll-contain border-white/10 bg-[#080b1a]/95 backdrop-blur-2xl ${SIGNUP_DIALOG_KEEP_DARK}`}
           // Remounts the form each time so a previous success state never persists.
           key={open ? "open" : "closed"}
+          onCloseAutoFocus={(event) => {
+            const opener = openerRef.current;
+            openerRef.current = null;
+            // An opener that has since unmounted (the mobile menu's CTA) keeps Radix's default.
+            if (!opener?.isConnected) return;
+            event.preventDefault();
+            opener.focus();
+          }}
         >
           <DialogHeader>
             <DialogTitle className="landing-serif text-xl text-white sm:text-2xl">
               {FOUNDING_FORM.heading}
             </DialogTitle>
-            <DialogDescription className="text-sm leading-relaxed text-[var(--solace-ds-text-muted)]">
+            <DialogDescription className="text-sm leading-relaxed !text-[var(--solace-ds-text-muted)]">
               {FOUNDING_CIRCLE.supportingCopy[0]}
             </DialogDescription>
           </DialogHeader>
