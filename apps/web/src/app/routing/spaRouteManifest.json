@@ -10,7 +10,6 @@
     "/invite/create-password",
     "/landing-page",
     "/admin/login",
-    "/admin/credentials",
     "/admin/two-factor-auth",
     "/error/404",
     "/error/500",

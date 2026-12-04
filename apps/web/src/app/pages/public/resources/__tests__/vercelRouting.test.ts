@@ -84,6 +84,8 @@ describe('Vercel routing boundaries', () => {
     '/auth/not-a-real-action',
     '/invite/not-a-real-invitation',
     '/admin/not-a-real-admin-page',
+    // The former public demo-credentials page was removed; it must stay unroutable.
+    '/admin/credentials',
     '/admin/content-hub/item/extra',
     '/profile/person/extra',
     '/error/not-real',

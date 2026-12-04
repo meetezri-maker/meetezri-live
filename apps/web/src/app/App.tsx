@@ -60,7 +60,6 @@ const ProtectedRoute       = lazy(() => import("@/app/components/ProtectedRoute"
 
 // Admin public auth pages (no role required — treated as auth section)
 const AdminLogin           = lazy(() => import('@/app/pages/admin/AdminLogin').then(m => ({ default: m.AdminLogin })));
-const AdminCredentials     = lazy(() => import('@/app/pages/admin/AdminCredentials').then(m => ({ default: m.AdminCredentials })));
 const TwoFactorAuth        = lazy(() => import('@/app/pages/admin/TwoFactorAuth').then(m => ({ default: m.TwoFactorAuth })));
 
 // ─── Onboarding Pages ────────────────────────────────────────────────────────
@@ -494,7 +493,6 @@ export default function App() {
 
             {/* Admin Routes - Public */}
             <Route path="/admin/login" element={<AdminLogin />} />
-            <Route path="/admin/credentials" element={<AdminCredentials />} />
             <Route path="/admin/two-factor-auth" element={<TwoFactorAuth />} />
           </Route>
 

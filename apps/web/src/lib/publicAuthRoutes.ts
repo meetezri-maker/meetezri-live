@@ -9,7 +9,6 @@ const PUBLIC_AUTH_PATHS = [
   '/invite-create-password',
   '/auth/activate-account',
   '/admin/login',
-  '/admin/credentials',
   '/admin/two-factor-auth',
 ] as const;
 
