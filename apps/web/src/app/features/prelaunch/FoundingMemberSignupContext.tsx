@@ -37,6 +37,22 @@ const SIGNUP_DIALOG_KEEP_DARK = [
   "[&_.text-white]:!text-white",
 ].join(" ");
 
+/**
+ * UI-131: the control that disclosed the opener's container (for example the
+ * mobile menu's toggle, `aria-controls="prelaunch-mobile-menu"`). It is the
+ * fallback focus target when the opener itself unmounts as the dialog opens.
+ */
+function findDisclosureControl(opener: HTMLElement): HTMLElement | null {
+  for (let node = opener.parentElement; node; node = node.parentElement) {
+    if (!node.id) continue;
+    const control = document.querySelector<HTMLElement>(
+      `[aria-controls~="${CSS.escape(node.id)}"]`,
+    );
+    if (control && !node.contains(control)) return control;
+  }
+  return null;
+}
+
 interface FoundingMemberSignupContextValue {
   /** Opens the shared signup flow. `origin` is analytics context only. */
   openSignup: (origin: string) => void;
@@ -57,6 +73,8 @@ export function FoundingMemberSignupProvider({ children }: { children: ReactNode
   const [origin, setOrigin] = useState("unknown");
   /** UI-128: the control that opened the dialog, so focus can return to it on close. */
   const openerRef = useRef<HTMLElement | null>(null);
+  /** UI-131: where focus goes if the opener has unmounted by the time the dialog closes. */
+  const fallbackRef = useRef<HTMLElement | null>(null);
 
   const openSignup = useCallback((nextOrigin: string) => {
     setOrigin(nextOrigin);
@@ -76,6 +94,8 @@ export function FoundingMemberSignupProvider({ children }: { children: ReactNode
     // programmatically, so remember the focused opener (as FounderVideoModal does).
     const active = document.activeElement;
     openerRef.current = active instanceof HTMLElement && active !== document.body ? active : null;
+    // Resolved now, while the opener is still in the DOM (the mobile menu closes in this same event).
+    fallbackRef.current = openerRef.current ? findDisclosureControl(openerRef.current) : null;
     setOpen(true);
   }, []);
 
@@ -92,11 +112,19 @@ export function FoundingMemberSignupProvider({ children }: { children: ReactNode
           key={open ? "open" : "closed"}
           onCloseAutoFocus={(event) => {
             const opener = openerRef.current;
+            const fallback = fallbackRef.current;
             openerRef.current = null;
-            // An opener that has since unmounted (the mobile menu's CTA) keeps Radix's default.
-            if (!opener?.isConnected) return;
+            fallbackRef.current = null;
+            // The opener if it is still mounted; otherwise the control that disclosed it
+            // (the mobile menu toggle) when that is mounted and rendered; otherwise Radix's default.
+            const target = opener?.isConnected
+              ? opener
+              : fallback?.isConnected && fallback.getClientRects().length > 0
+                ? fallback
+                : null;
+            if (!target) return;
             event.preventDefault();
-            opener.focus();
+            target.focus();
           }}
         >
           <DialogHeader>

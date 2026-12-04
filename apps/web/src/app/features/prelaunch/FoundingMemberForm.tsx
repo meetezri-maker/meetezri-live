@@ -137,10 +137,10 @@ export function FoundingMemberForm({ origin, className, compact = false }: Found
           {...register("email", { onChange: handleFirstInteraction })}
           className={cn(
             "w-full rounded-xl border bg-black/30 px-4 py-3 text-[15px] text-white",
-            "placeholder:text-white/35 backdrop-blur-sm transition-colors",
+            "placeholder:text-white/50 backdrop-blur-sm transition-colors",
             "focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/70",
             "disabled:cursor-not-allowed disabled:opacity-60",
-            errors.email ? "border-rose-400/70" : "border-white/15 focus-visible:border-violet-400/60",
+            errors.email ? "border-rose-400/70" : "border-white/40 focus-visible:border-violet-400/60",
           )}
         />
         {errors.email ? (
@@ -166,12 +166,12 @@ export function FoundingMemberForm({ origin, className, compact = false }: Found
           {...register("firstName", { onChange: handleFirstInteraction })}
           className={cn(
             "w-full rounded-xl border bg-black/30 px-4 py-3 text-[15px] text-white",
-            "placeholder:text-white/35 backdrop-blur-sm transition-colors",
+            "placeholder:text-white/50 backdrop-blur-sm transition-colors",
             "focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/70",
             "disabled:cursor-not-allowed disabled:opacity-60",
             errors.firstName
               ? "border-rose-400/70"
-              : "border-white/15 focus-visible:border-violet-400/60",
+              : "border-white/40 focus-visible:border-violet-400/60",
           )}
         />
         {errors.firstName ? (
@@ -198,8 +198,11 @@ export function FoundingMemberForm({ origin, className, compact = false }: Found
           "landing-cta-glow inline-flex w-full items-center justify-center gap-2 rounded-xl",
           "bg-gradient-to-r from-[#E91E63] to-[#9C27B0] px-8 py-3.5 text-base font-semibold text-white",
           "transition-transform hover:scale-[1.01] active:scale-[0.99]",
-          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80",
-          "focus-visible:ring-offset-2 focus-visible:ring-offset-[#050816]",
+          // UI-129: the `landing-cta-glow` animation owns `box-shadow`, so a ring
+          // (also a box-shadow) never shows; an outline is independent of it. The scroll
+          // margin keeps the outline clear of the scrolling dialog's edge on short screens.
+          "scroll-my-2 focus-visible:outline-2 focus-visible:outline-offset-2",
+          "focus-visible:outline-[color:var(--solace-ds-text)]",
           "disabled:cursor-not-allowed disabled:opacity-70 disabled:hover:scale-100",
         )}
       >

@@ -43,6 +43,37 @@ function Openers() {
   );
 }
 
+/** Mirrors PrelaunchNav's mobile menu: a toggle discloses a menu whose CTA closes it. */
+function MenuOpener() {
+  const { openSignup } = useFoundingMemberSignup();
+  const [menuOpen, setMenuOpen] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        aria-controls="qa-menu"
+        aria-expanded={menuOpen}
+        onClick={() => setMenuOpen((value) => !value)}
+      >
+        Menu toggle
+      </button>
+      {menuOpen ? (
+        <div id="qa-menu">
+          <button
+            type="button"
+            onClick={() => {
+              setMenuOpen(false);
+              openSignup("nav_mobile");
+            }}
+          >
+            Menu opener
+          </button>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 function renderWithOpeners() {
   return render(
     <MemoryRouter>
@@ -99,6 +130,29 @@ describe("Founding Member signup dialog", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(screen.queryByRole("button", { name: "Transient opener" })).not.toBeInTheDocument();
     expect(document.activeElement === document.body || document.activeElement === null).toBe(true);
+  });
+
+  it("falls back to the menu toggle when the menu's opener has unmounted (UI-131)", async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <FoundingMemberSignupProvider>
+          <MenuOpener />
+        </FoundingMemberSignupProvider>
+      </MemoryRouter>,
+    );
+
+    const toggle = screen.getByRole("button", { name: "Menu toggle" });
+    // jsdom has no layout; the fallback is only used when it is rendered, so report one box.
+    vi.spyOn(toggle, "getClientRects").mockReturnValue([new DOMRect(0, 0, 40, 40)] as unknown as DOMRectList);
+    await user.click(toggle);
+    await openWith(user, "Menu opener");
+    expect(screen.queryByRole("button", { name: "Menu opener" })).not.toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(toggle).toHaveFocus();
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
   });
 
   it("keeps the approved dark dialog styling under a saved light appearance (UI-127)", async () => {

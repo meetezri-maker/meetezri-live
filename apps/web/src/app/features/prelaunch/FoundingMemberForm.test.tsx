@@ -52,12 +52,49 @@ describe("FoundingMemberForm", () => {
     ).toBeInTheDocument();
   });
 
+  it("gives the glowing submit button an outline focus indicator (UI-129)", () => {
+    renderForm();
+    const classes = screen
+      .getByRole("button", { name: FOUNDING_FORM.submitLabel })
+      .className.split(/\s+/);
+
+    // The glow animation owns box-shadow, so focus must be an outline, not a ring.
+    expect(classes).toEqual(
+      expect.arrayContaining([
+        "landing-cta-glow",
+        "scroll-my-2",
+        "focus-visible:outline-2",
+        "focus-visible:outline-offset-2",
+        "focus-visible:outline-[color:var(--solace-ds-text)]",
+      ]),
+    );
+    expect(classes).not.toContain("focus-visible:outline-none");
+    expect(classes.some((cls) => cls.startsWith("focus-visible:ring"))).toBe(false);
+  });
+
   it("labels the optional name field as Full name with the name autocomplete", () => {
     renderForm();
     // Driven by the content module so the label and the test cannot drift apart.
     const fullName = screen.getByLabelText(new RegExp(FOUNDING_FORM.firstNameLabel, "i"));
     expect(FOUNDING_FORM.firstNameLabel).toBe("Full Name");
     expect(fullName).toHaveAttribute("autocomplete", "name");
+  });
+
+  it("keeps placeholder and resting border contrast classes on both fields (UI-130)", () => {
+    renderForm();
+    for (const field of [
+      screen.getByLabelText(FOUNDING_FORM.emailLabel),
+      screen.getByLabelText(new RegExp(FOUNDING_FORM.firstNameLabel, "i")),
+    ]) {
+      const classes = field.className.split(/\s+/);
+      expect(classes).toEqual(
+        expect.arrayContaining([
+          "placeholder:text-white/50",
+          "border-white/40",
+          "focus-visible:border-violet-400/60",
+        ]),
+      );
+    }
   });
 
   it("shows a validation message for an invalid email and does not call the API", async () => {
