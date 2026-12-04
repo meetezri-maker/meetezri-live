@@ -101,7 +101,13 @@ export function PrelaunchNav() {
       {mobileOpen ? (
         <div
           id="prelaunch-mobile-menu"
-          className="border-t border-white/[0.06] bg-[#070812]/95 px-4 py-4 backdrop-blur-xl lg:hidden"
+          className={cn(
+            "border-t border-white/[0.06] bg-[#070812]/95 px-4 py-4 backdrop-blur-xl lg:hidden",
+            // UI-133: the menu sits below the 4rem bar inside a fixed header, so on
+            // short screens (landscape phones, zoom) it ran past the viewport and could
+            // not be scrolled. Cap it to the space under the bar and let it scroll itself.
+            "max-h-[calc(100dvh-4rem-env(safe-area-inset-bottom,0px))] overflow-y-auto overscroll-contain",
+          )}
         >
           <nav className="flex flex-col gap-1 text-sm text-violet-100/85" aria-label="Primary">
             {NAV_ITEMS.map((item) => (

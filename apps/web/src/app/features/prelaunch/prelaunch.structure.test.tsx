@@ -1003,4 +1003,57 @@ describe("pre-launch landing page structure", () => {
     await user.click(screen.getByRole("button", { name: HERO.secondaryCta }));
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
   });
+
+  it("scopes the inline form's light-appearance colours to the inline form only (UI-132)", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    const section = document.getElementById("membership") as HTMLElement;
+    const email = await within(section).findByLabelText("Email address");
+    const wrapper = email.closest('[aria-labelledby="prelaunch-founding-form-heading"]') as HTMLElement;
+    const lightClasses = wrapper.className.split(/\s+/).filter((cls) => cls.includes("data-theme=light"));
+
+    // Rendered contrast is verified in the browser (see the audit report); these pin the rules.
+    expect(lightClasses).toEqual(
+      expect.arrayContaining([
+        "[html[data-theme=light]_&_label]:!text-[#101828]",
+        "[html[data-theme=light]_&_input::placeholder]:!text-[#667085]",
+        "[html[data-theme=light]_&_p[role=alert]]:!text-[#b42318]",
+        "[html[data-theme=light]_&_button[type=submit]]:!text-white",
+        "[html[data-theme=light]_&_a]:!text-[#6d28d9]",
+      ]),
+    );
+    // Every rule applies only under a saved light appearance, inside this wrapper.
+    for (const cls of lightClasses) {
+      expect(cls.startsWith("[html[data-theme=light]_&_")).toBe(true);
+    }
+
+    // The dark-locked signup dialog renders the same form but must not pick these up
+    // (the shared modal shell keeps its own `[html[data-theme=light]_&]` variants).
+    await user.click(within(document.getElementById("home") as HTMLElement).getByRole("button", { name: PRIMARY_CTA_LABEL }));
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByLabelText("Email address");
+    for (let node: HTMLElement | null = within(dialog).getByLabelText("Email address"); node; node = node.parentElement) {
+      expect(node.className.toString()).not.toContain("[html[data-theme=light]_&_");
+    }
+  });
+
+  it("caps the open mobile menu to the viewport and lets it scroll (UI-133)", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(screen.getByRole("button", { name: "Open menu" }));
+    const menu = document.getElementById("prelaunch-mobile-menu") as HTMLElement;
+
+    expect(menu.className.split(/\s+/)).toEqual(
+      expect.arrayContaining([
+        "max-h-[calc(100dvh-4rem-env(safe-area-inset-bottom,0px))]",
+        "overflow-y-auto",
+        "overscroll-contain",
+      ]),
+    );
+    // Every item and the conversion CTA are still in the menu, in order.
+    const labels = within(menu).getAllByRole("button").map((button) => button.textContent?.trim());
+    expect(labels).toEqual([...NAV_ITEMS.map((item) => item.label), PRIMARY_CTA_LABEL]);
+  });
 });
