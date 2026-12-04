@@ -40,6 +40,11 @@ import { TimelineCursor } from "../timeline/TimelineCursor";
 import { SpeechBoundaryTimeline } from "../timeline/SpeechBoundaryTimeline";
 import { FacialPoseMixer } from "./FacialPoseMixer";
 import {
+  HYPER3D_EXPRESSION_GUARD_LEAD_SECONDS,
+  Hyper3dExpressionSpeechGuard,
+  attenuateProtectedExpression
+} from "./Hyper3dExpressionSpeechGuard";
+import {
   CoordinatedSpeechDeformationController,
   applySpeechDeformationSettings,
   defaultSpeechDeformationSettings,
@@ -178,6 +183,13 @@ interface EvaluateOptions {
    * and no `mouthLowerDownDeep` to write to.
    */
   correctiveLowerLip?: boolean;
+  /**
+   * STAGE 2, STEP 4d — the Hyper3D expression speech guard. Absent or `true` is
+   * production. `false` exists ONLY so the DEV review can show the unguarded
+   * path next to the guarded one; it has no effect on any other model, where
+   * the guard never runs.
+   */
+  expressionSpeechGuard?: boolean;
 }
 
 const emptyPose: BlendshapePose = {};
@@ -219,6 +231,8 @@ export class AvatarController {
   private mixer = new FacialPoseMixer();
   private headMotion = new HeadMotionController();
   private idleExpression = new IdleExpressionController();
+  /** STEP 4d. Hyper3D only; inert on every other model. */
+  private expressionGuard = new Hyper3dExpressionSpeechGuard();
   private cuesPose: BlendshapePose = {};
   private activeCues: ActiveCueState[] = [];
   private debugActiveCueTypes: string[] = [];
@@ -315,6 +329,7 @@ export class AvatarController {
     this.mixer.reset();
     this.coarticulation.reset();
     this.idleExpression.reset(undefined, undefined, time);
+    this.expressionGuard.reset();
 
     this.headMotion.reset();
     clearPose(this.cuesPose);
@@ -329,6 +344,11 @@ export class AvatarController {
     this.lastComposedHead = { pitch: 0, yaw: 0, roll: 0 };
     this.lastComposedVelocity = { pitch: 0, yaw: 0, roll: 0 };
     this.lastTalkingHeadGaze = null;
+  }
+
+  /** STEP 4d. The guard weight after the last evaluate, 0..1. Always 0 off Hyper3D. */
+  expressionGuardWeight(): number {
+    return this.expressionGuard.weight;
   }
 
   forceBlink(_time: number) {
@@ -645,6 +665,31 @@ export class AvatarController {
       }
     }
 
+    /**
+     * STAGE 2, STEP 4d — THE HYPER3D EXPRESSION SPEECH GUARD.
+     *
+     * The two blocks above protect speech only where the coordinated layer owns
+     * channels, and on `hyper3d-usc` it owns none — so for this model neither
+     * ran. The guard is the Hyper3D replacement for exactly that gap, applied to
+     * exactly the same two layers (emotion and facial cue) and to nothing else:
+     * the lip-sync pose, the idle/presence layer and everything after the mixer
+     * are untouched, so with no emotion or cue authored — every live Hyper3D
+     * frame today — the output is byte-identical.
+     *
+     * It ENGAGES while a label is active or the next one starts within the lead,
+     * and it scales the protected share rather than deleting it, through a
+     * follower, so it ramps in and out instead of switching.
+     */
+    let expressionGuardWeight = 0;
+    if (modelId === "hyper3d-usc" && options.expressionSpeechGuard !== false) {
+      const upcoming = next ? next.start_time - t : Infinity;
+      const engaged =
+        playbackActive && (speaking || (upcoming >= 0 && upcoming <= HYPER3D_EXPRESSION_GUARD_LEAD_SECONDS));
+      expressionGuardWeight = this.expressionGuard.step(engaged, frozen ? 0 : deltaSeconds);
+      attenuateProtectedExpression(emotion.pose, expressionGuardWeight);
+      attenuateProtectedExpression(this.cuesPose, expressionGuardWeight);
+    }
+
     const settings = this.payload.behaviour_settings;
     const behaviour = this.payload.behaviour;
     /**
@@ -714,6 +759,16 @@ export class AvatarController {
     this.lastPerformanceState = (idleExpression.debug?.humanBehavior?.performance?.state as PerformanceStateId) ?? "ATTENTIVE_NEUTRAL";
 
     const activeEmotionNames = emotion.active.map((event) => event.emotion);
+    /**
+     * The happy/surprised boost on the speech gesture is an EMOTION contribution
+     * too: it scales the gesture's `cheekSquint`, which Step 4d measured
+     * reaching the lips. On Hyper3D it is withdrawn by the same guard weight —
+     * `1 + 0.25 x (1 - weight)` — so it ramps with the guard instead of
+     * switching. With no emotion authored the multiplier is 1 either way.
+     */
+    const emotionGestureBoost = activeEmotionNames.some((name) => name === "happy" || name === "surprised")
+      ? 1 + 0.25 * (1 - expressionGuardWeight)
+      : 1;
     // When the coordinated layer owns the speaking upper face, the envelope-driven
     // gesture channel stands down so brows cannot be written by two systems.
     const speechGesture = playbackActive && !idleExpression.ownsSpeakingUpperFace
@@ -723,7 +778,7 @@ export class AvatarController {
           settings.speech_brow_intensity,
           settings.speech_cheek_intensity,
           envelope,
-          activeEmotionNames.some((name) => name === "happy" || name === "surprised") ? 1.25 : 1
+          emotionGestureBoost
         )
       : emptyPose;
 

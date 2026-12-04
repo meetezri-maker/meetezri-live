@@ -340,14 +340,97 @@ export const HYPER3D_WARMTH_YIELD_ATTACK_SECONDS = 0.035;
 export const HYPER3D_WARMTH_YIELD_RELEASE_SECONDS = 0.11;
 
 /**
+ * ─────────────────────────────────────────────────────────────────────────────
+ * STAGE 2, STEP 4f — THE WARMTH SMILE YIELDS TO ROUNDED VOWELS.
+ * ─────────────────────────────────────────────────────────────────────────────
+ *
+ * THE DEFECT, measured through the production frame with real WAV acoustics on
+ * all eight faces: under `warm`, rounded-vowel narrowing was lost 87-132 % and
+ * protrusion fell to 0.47-0.56 of neutral. ~85 % of it is this layer's
+ * `mouthSmile`. `affectArticulationYield` normalises rounding as `pucker x 2`,
+ * so it only fully yields at pucker 0.5 — and in connected speech only UW gets
+ * there. W, AO, AW, OY and UH peak at 0.22-0.30 and keep 40-57 % of the smile.
+ * The 0.40 floor is secondary (floor 0 still loses 62-95 %).
+ *
+ * THE CORRECTION (Candidate B, cut 0.80). The warmth layer's own `mouthSmile`
+ * and `mouthDimple` are scaled by `1 - 0.80 x w`, where `w` is a smoothed
+ * ROUNDED-LABEL weight: 1 while a UW, UH, OW, AO, W or OY label is active, or
+ * when one starts within 60 ms of the current label's end, else 0 — followed
+ * with THIS layer's existing timing (35 ms toward the cut, 110 ms back). It is a
+ * ramp, never a switch. Nothing else moves: not the floor, amplitude, cheek,
+ * lids, the speech pose's own smile, or any other channel.
+ *
+ * Measured: rounding loss 22-34 %, protrusion 0.87-0.89, every warm bilabial
+ * closure kept, lip velocity within 0.2 % of neutral, smile step <= 0.10/frame.
+ * With no warm smile (neutral, idle) there is nothing to scale, so those render
+ * byte-identically.
+ */
+export const HYPER3D_WARMTH_ROUNDED_LABELS: ReadonlySet<string> = new Set(["UW", "UH", "OW", "AO", "W", "OY"]);
+export const HYPER3D_WARMTH_ROUNDED_LOOKAHEAD_SECONDS = 0.06;
+export const HYPER3D_WARMTH_ROUNDED_SMILE_CUT = 0.8;
+
+const roundedLabel = (phoneme: string | null | undefined): boolean =>
+  typeof phoneme === "string" && HYPER3D_WARMTH_ROUNDED_LABELS.has(phoneme.replace(/[0-2]$/, "").toUpperCase());
+
+/**
+ * The rounded-label target for one frame, from the production phoneme context.
+ *
+ * The look-ahead is only taken from INSIDE a label, where the time left in it
+ * is known; from an unlabeled gap it is not available and the weight simply
+ * follows the label once it starts. Missing or invalid context is 0, which is
+ * the existing warmth behaviour exactly.
+ */
+export const warmthRoundedLabelTarget = (
+  currentPhoneme: string | null | undefined,
+  nextPhoneme: string | null | undefined,
+  secondsRemainingInLabel: number | null | undefined
+): 0 | 1 => {
+  if (roundedLabel(currentPhoneme)) return 1;
+  if (
+    currentPhoneme &&
+    roundedLabel(nextPhoneme) &&
+    typeof secondsRemainingInLabel === "number" &&
+    Number.isFinite(secondsRemainingInLabel) &&
+    secondsRemainingInLabel <= HYPER3D_WARMTH_ROUNDED_LOOKAHEAD_SECONDS
+  )
+    return 1;
+  return 0;
+};
+
+/**
  * One-pole follower on the articulation yield. Stateful across frames, so one
  * instance per mounted avatar, reset with the rest of the performance.
  */
 export class Hyper3dWarmthYieldFollower {
   private value = 1;
+  /** STEP 4f. The smoothed rounded-label weight, 0..1. Starts and resets at 0. */
+  private rounded = 0;
 
   reset(): void {
     this.value = 1;
+    this.rounded = 0;
+  }
+
+  /**
+   * STEP 4f. Follows `warmthRoundedLabelTarget` with this layer's own timing:
+   * the attack constant toward the cut, the release constant back. `step` and
+   * the articulation yield are untouched.
+   */
+  stepRounded(target: number, deltaSeconds: number): number {
+    const goal = clamp01(target);
+    const tau = goal > this.rounded ? HYPER3D_WARMTH_YIELD_ATTACK_SECONDS : HYPER3D_WARMTH_YIELD_RELEASE_SECONDS;
+    const dt = Math.max(0, Math.min(0.1, Number.isFinite(deltaSeconds) ? deltaSeconds : 0));
+    this.rounded += (goal - this.rounded) * (1 - Math.exp(-dt / tau));
+    return clamp01(this.rounded);
+  }
+
+  /** STEP 4f. Clears only the rounded-label weight (no affect frame this tick). */
+  resetRounded(): void {
+    this.rounded = 0;
+  }
+
+  get roundedWeight(): number {
+    return this.rounded;
   }
 
   /** `rawYield` is `affectArticulationYield`; returns the followed value. */
@@ -394,10 +477,20 @@ export const hyper3dAffectPose = (
    * in the pure-mapping tests, where the instantaneous yield is what is under
    * test; production always passes the followed value.
    */
-  followedYield?: number
+  followedYield?: number,
+  /**
+   * STEP 4f. The smoothed rounded-label weight from
+   * `Hyper3dWarmthYieldFollower.stepRounded`. Omitted or 0 is the previous
+   * behaviour exactly.
+   */
+  roundedWeight = 0,
+  /** STEP 4f. Cut depth; production passes nothing and gets 0.80. */
+  roundedCut: number = HYPER3D_WARMTH_ROUNDED_SMILE_CUT
 ): BlendshapePose => {
   const rawYield =
     followedYield ?? affectArticulationYield(bilabialClosure, speechPose);
+  /** Scales ONLY this layer's corner pull — never the speech pose's own smile. */
+  const roundedKeep = 1 - clamp01(roundedCut) * clamp01(roundedWeight);
   const warmth = scale;
   const pose: BlendshapePose = {};
   const put = (name: string, value: number) => {
@@ -411,10 +504,10 @@ export const hyper3dAffectPose = (
   const lid = warmth;
   const mouth = flooredYield(rawYield, HYPER3D_WARMTH.mouthYieldFloor) * warmth;
   const cheek = flooredYield(rawYield, HYPER3D_WARMTH.cheekYieldFloor) * warmth;
-  put("mouthSmileLeft", frame.smileMouth * AFFECT_REFERENCE.mouthSmile * mouth);
-  put("mouthSmileRight", frame.smileMouth * AFFECT_REFERENCE.mouthSmile * mouth);
-  put("mouthDimpleLeft", frame.smileMouth * AFFECT_REFERENCE.mouthDimple * mouth);
-  put("mouthDimpleRight", frame.smileMouth * AFFECT_REFERENCE.mouthDimple * mouth);
+  put("mouthSmileLeft", frame.smileMouth * AFFECT_REFERENCE.mouthSmile * mouth * roundedKeep);
+  put("mouthSmileRight", frame.smileMouth * AFFECT_REFERENCE.mouthSmile * mouth * roundedKeep);
+  put("mouthDimpleLeft", frame.smileMouth * AFFECT_REFERENCE.mouthDimple * mouth * roundedKeep);
+  put("mouthDimpleRight", frame.smileMouth * AFFECT_REFERENCE.mouthDimple * mouth * roundedKeep);
   put("cheekSquintLeft", frame.cheekRaise * AFFECT_REFERENCE.cheekSquint * cheek);
   put("cheekSquintRight", frame.cheekRaise * AFFECT_REFERENCE.cheekSquint * cheek);
   /**

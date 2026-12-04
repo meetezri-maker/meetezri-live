@@ -48,7 +48,9 @@ import {
   affectArticulationYield,
   hyper3dAffectPose,
   Hyper3dWarmthYieldFollower,
+  warmthRoundedLabelTarget,
 } from "./engine/engine/avatar/hyper3dFacialLiveliness";
+import { getHyper3dWarmthRoundingReviewCut } from "./hyper3dWarmthRoundingReview";
 import { hyper3dGazePose } from "./engine/mappings/avatars/hyper3dCalibration";
 import {
   ActivePresenceDirector,
@@ -85,6 +87,7 @@ import {
   hyper3dArticulationTestAvailable,
   publishHyper3dDeadlineFrame,
 } from "./hyper3dArticulationTest";
+import { isHyper3dExpressionGuardReviewOff } from "./hyper3dExpressionGuardReview";
 
 /**
  * THE ACCEPTED FRAME SEQUENCE, in one place.
@@ -409,6 +412,12 @@ export function resolveHyper3dFrame(
      * false on every production frame and the controller uses the shipped profile.
      */
     correctiveLowerLip: DEV && pieces.correctiveLowerLip === true,
+    /**
+     * STAGE 2, STEP 4d. Production passes nothing, which is the guard ON. Only
+     * the DEV expression review can switch it off, for a side-by-side with the
+     * pre-guard path; the leading `DEV` folds this away in a production build.
+     */
+    ...(DEV && isHyper3dExpressionGuardReviewOff() ? { expressionSpeechGuard: false } : null),
     mouthDeadlineOverride:
       DEV && hyper3dArticulationTestAvailable ? getHyper3dDeadlineOverride() : null,
   });
@@ -500,17 +509,36 @@ export function resolveHyper3dFrame(
       affectArticulationYield(frame.lowerFaceIntent.bilabialClosure, lively),
       delta,
     );
+    /**
+     * STAGE 2, STEP 4f — the warmth smile yields to rounded vowels. The label
+     * context is the controller's own: the SAME current/next lookup and the
+     * same seconds-left-in-label the frame's lip sync and deadline used.
+     */
+    const currentPhoneme = frame.debug.currentPhoneme ?? null;
+    const roundedWeight = warmthYield.stepRounded(
+      warmthRoundedLabelTarget(
+        currentPhoneme,
+        frame.debug.nextPhoneme ?? null,
+        currentPhoneme ? frame.debug.deadlineFollower?.secondsRemaining ?? null : null,
+      ),
+      delta,
+    );
     const affect = hyper3dAffectPose(
       affectFrame,
       frame.lowerFaceIntent.bilabialClosure,
       lively,
       undefined,
       followedYield,
+      roundedWeight,
+      DEV ? getHyper3dWarmthRoundingReviewCut() ?? undefined : undefined,
     );
     for (const [name, value] of Object.entries(affect)) {
       lively[name] = Math.max(lively[name] ?? 0, value);
     }
     pose = lively;
+  } else {
+    // STEP 4f. No affect frame, nothing to scale: start the next one clean.
+    warmthYield.resetRounded();
   }
   const affectReview = captureReview ? reviewPose(pose) : undefined;
   if (mouthTrace) traceMouthStage(mouthTrace.afterAffect, pose);

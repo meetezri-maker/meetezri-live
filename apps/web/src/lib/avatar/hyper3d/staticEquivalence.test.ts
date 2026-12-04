@@ -24,7 +24,9 @@ import {
   HYPER3D_PRODUCTION_AFFECT_REQUEST,
   HYPER3D_WARMTH,
   Hyper3dWarmthYieldFollower,
+  warmthRoundedLabelTarget,
 } from "./engine/engine/avatar/hyper3dFacialLiveliness";
+import { setHyper3dWarmthRoundingReviewCut } from "./hyper3dWarmthRoundingReview";
 import {
   buildThreejsTalkingAvatarHeadPlan,
   createThreejsTalkingAvatarPerformance,
@@ -56,6 +58,22 @@ import type { BlendshapePose } from "./engine/types/facialAnimation";
 
 const CONFIG = avatarModelConfigs["hyper3d-usc"];
 const STEP = 1 / 60;
+/**
+ * STEP 4f. Speaking frames of the golden fixture inside the approved
+ * rounded-label windows (UW/UH/OW/AO/W/OY + 60 ms look-ahead). A fixed function
+ * of the fixture's phonemes, pinned so the scoped golden cannot widen silently.
+ * Measured: 201 of 1796 speaking frames (11.19 %) — about one speaking frame in
+ * nine sits in a rounded vowel or its look-ahead on this paragraph.
+ */
+const STEP_4F_GOLDEN_ROUNDED_WINDOW_FRAMES = 201;
+/**
+ * Secondary cap on the excluded share: the measured 11.19 % rounded up to 12 %.
+ * Any change to the label set or look-ahead that widens the window fails here
+ * as well as on the exact pin above.
+ */
+const STEP_4F_MAX_EXCLUDED_SHARE = 0.12;
+/** STEP 4f. Cheek warmth share measured on the golden fixture (no golden exists). */
+const STEP_4F_CHEEK_RENDERING_SHARE = 0.998;
 
 type Capture = {
   headYawDeg: number[];
@@ -84,9 +102,27 @@ type Capture = {
    * as `affectArticulationYield` reads it on the production path.
    */
   sealNorm: number[];
+  /** STEP 4f. Clock time of each sample in `smileLeftSpeaking`, same index. */
+  speakingTimes: number[];
+  /** STEP 4f. `cheekSquintLeft` on the same speaking frames. */
+  cheekLeftSpeaking: number[];
 };
 
-function runSolaceRuntime(): Capture {
+/**
+ * STEP 4f. `roundingCut` is the warmth rounded-vowel cut through its DEV review
+ * switch: omitted is production (0.80), `0` is the pre-4f warmth. Restored on
+ * exit, so no other test sees it.
+ */
+function runSolaceRuntime(roundingCut: number | null = null): Capture {
+  setHyper3dWarmthRoundingReviewCut(roundingCut);
+  try {
+    return runSolaceRuntimeUnswitched();
+  } finally {
+    setHyper3dWarmthRoundingReviewCut(null);
+  }
+}
+
+function runSolaceRuntimeUnswitched(): Capture {
   const payload = loadGoldenPayload();
   const acousticFrames = loadGoldenAcoustics();
   const controller = new AvatarController(payload);
@@ -124,6 +160,7 @@ function runSolaceRuntime(): Capture {
     lidValues: [], browMax: 0, speakingFrames: 0, warmthSmile: [],
     eyeSquint: [], framesWithGaze: 0, headOnlyYawDeg: [],
     smileLeftSpeaking: [], squintLeftSpeaking: [], followedYield: [], sealNorm: [],
+    speakingTimes: [], cheekLeftSpeaking: [],
   };
 
   const DEG = 180 / Math.PI;
@@ -175,6 +212,8 @@ function runSolaceRuntime(): Capture {
     if (plan.affectPhraseSpans.some((span) => t >= span.start && t <= span.end)) {
       capture.smileLeftSpeaking.push(pose.mouthSmileLeft ?? 0);
       capture.squintLeftSpeaking.push(pose.eyeSquintLeft ?? 0);
+      capture.speakingTimes.push(t);
+      capture.cheekLeftSpeaking.push(pose.cheekSquintLeft ?? 0);
       capture.followedYield.push(warmthYield.current);
       // The seal as `affectArticulationYield` reads it: the calibrated
       // `mouthClose` over the measured full closure.
@@ -191,6 +230,26 @@ function runSolaceRuntime(): Capture {
 
 describe("static command equivalence — golden fixture", () => {
   const capture = runSolaceRuntime();
+  /**
+   * STEP 4f. The same run with the warmth rounded-vowel cut disabled — the
+   * pre-4f warmth the original rendering-share golden was measured against.
+   */
+  const captureCorrectionOff = runSolaceRuntime(0);
+  /**
+   * STEP 4f. Whether each speaking frame falls in the approved rounded-label
+   * window, derived from the PAYLOAD'S PHONEME CONTEXT through the production
+   * rule itself (`warmthRoundedLabelTarget`: a UW/UH/OW/AO/W/OY label, or one
+   * starting within the 60 ms look-ahead from inside the current label). It
+   * never reads a smile value, so it cannot exclude a frame for failing.
+   */
+  const goldenPhonemes = loadGoldenPayload().phonemes;
+  const inRoundedWindow = (t: number): boolean => {
+    const index = goldenPhonemes.findIndex((p) => t >= p.start_time && t < p.end_time);
+    const current = index >= 0 ? goldenPhonemes[index] : undefined;
+    const next = index >= 0 ? goldenPhonemes[index + 1] : undefined;
+    return warmthRoundedLabelTarget(current?.phoneme, next?.phoneme, current ? current.end_time - t : null) === 1;
+  };
+  const roundedWindow = capture.speakingTimes.map(inRoundedWindow);
 
   it("uses the same fixture the accepted baseline was measured on", () => {
     const payload = loadGoldenPayload();
@@ -350,7 +409,15 @@ describe("static command equivalence — golden fixture", () => {
 
     // The share is yield-independent — the floor keeps warmth rendering through a
     // full seal — so it must match the baseline exactly.
-    expect(Math.abs(rendering - BASELINE_GOLDEN.warmth.renderingShareOfSpeakingFrames))
+    //
+    // STEP 4f: asserted on the CORRECTION-DISABLED run, which is the warmth this
+    // golden was measured on. The full-speaking-frame measurement, the golden and
+    // its tolerance are unchanged. The corrected production warmth is held to the
+    // same golden, outside the approved rounded-vowel windows, in the next test.
+    const renderingCorrectionOff =
+      captureCorrectionOff.smileLeftSpeaking.filter((v) => v > hyper3dMorphCalibration.mouthSmileLeft.usefulMin)
+        .length / captureCorrectionOff.smileLeftSpeaking.length;
+    expect(Math.abs(renderingCorrectionOff - BASELINE_GOLDEN.warmth.renderingShareOfSpeakingFrames))
       .toBeLessThanOrEqual(BASELINE_GOLDEN.warmth.tolerance);
 
     // THE YIELD MUST BITE, read off the follower the orchestrator actually
@@ -389,6 +456,83 @@ describe("static command equivalence — golden fixture", () => {
     expect(sealed.length).toBeGreaterThan(0);
     expect(open.length).toBeGreaterThan(0);
     expect(baselineQuantile(sealed, 0.5)).toBeLessThan(baselineQuantile(open, 0.5));
+  });
+
+  /**
+   * STEP 4f — THE SAME GOLDEN, SCOPED TO WHAT IT PROTECTS.
+   *
+   * `renderingShareOfSpeakingFrames` guards "warmth never switches off
+   * mid-phrase". Step 4f deliberately lowers the warmth smile to 20 % on rounded
+   * vowels so the lips can round; on those frames the smile morph alone can drop
+   * under its 0.03 render threshold while the cheek and lids carry on. So the
+   * corrected production warmth is held to the UNCHANGED 0.997 +/- 0.02 on every
+   * speaking frame outside the approved rounded-label windows, the window set is
+   * pinned by count, and every extra low-smile frame must lie inside a window.
+   */
+  it("holds corrected production warmth to the golden outside the approved rounded-vowel windows (Step 4f)", () => {
+    const usefulMin = hyper3dMorphCalibration.mouthSmileLeft.usefulMin;
+    expect(captureCorrectionOff.speakingTimes).toEqual(capture.speakingTimes);
+    const total = capture.smileLeftSpeaking.length;
+    const excluded = roundedWindow.filter(Boolean).length;
+    const outside = capture.smileLeftSpeaking.filter((_, i) => !roundedWindow[i]);
+    const scoped = outside.filter((v) => v > usefulMin).length / outside.length;
+    const full = capture.smileLeftSpeaking.filter((v) => v > usefulMin).length / total;
+    const fullOff = captureCorrectionOff.smileLeftSpeaking.filter((v) => v > usefulMin).length / total;
+    const extraLow = capture.smileLeftSpeaking
+      .map((v, i) => (v <= usefulMin && captureCorrectionOff.smileLeftSpeaking[i] > usefulMin ? i : -1))
+      .filter((i) => i >= 0);
+    // eslint-disable-next-line no-console
+    console.log(
+      "\nWARMTH RENDERING SHARE — Step 4f scoping\n" +
+        `  speaking frames            ${total}\n` +
+        `  rounded-window frames      ${excluded} (${((excluded / total) * 100).toFixed(2)} %)\n` +
+        `  scoped share (corrected)   ${scoped.toFixed(4)} vs ${BASELINE_GOLDEN.warmth.renderingShareOfSpeakingFrames}\n` +
+        `  full share  (corrected)    ${full.toFixed(4)}   [diagnostic]\n` +
+        `  full share  (correction off) ${fullOff.toFixed(4)}\n` +
+        `  extra low-smile frames     ${extraLow.length}, all inside a rounded window: ${extraLow.every((i) => roundedWindow[i])}\n`,
+    );
+    // The window set is a fixed function of the fixture's phonemes: pinned exactly,
+    // and bounded, so it cannot quietly grow to cover a failure.
+    expect(excluded).toBe(STEP_4F_GOLDEN_ROUNDED_WINDOW_FRAMES);
+    expect(excluded / total).toBeLessThanOrEqual(STEP_4F_MAX_EXCLUDED_SHARE);
+    // The unchanged golden and tolerance, on the frames the correction never touches.
+    expect(Math.abs(scoped - BASELINE_GOLDEN.warmth.renderingShareOfSpeakingFrames))
+      .toBeLessThanOrEqual(BASELINE_GOLDEN.warmth.tolerance);
+    // The correction is live (it removes the smile somewhere) and every frame it
+    // takes under the render threshold is a rounded-window frame.
+    expect(extraLow.length).toBeGreaterThan(0);
+    for (const i of extraLow) expect(roundedWindow[i], `frame at ${capture.speakingTimes[i].toFixed(3)} s`).toBe(true);
+  });
+
+  /**
+   * STEP 4f — THE NON-MOUTH WARMTH IS UNTOUCHED. The cut scales only the warmth
+   * layer's smile and dimple, so the cheek and lid channels must be IDENTICAL,
+   * frame for frame, with the correction on or off (zero tolerance: they are
+   * computed by code the correction does not reach). The lid share is held to
+   * its existing golden; the cheek share has no golden, so it is held to the
+   * Step 4f measured 0.998 with the warmth golden's own +/- 0.02.
+   */
+  it("leaves cheek and lid warmth identical with the correction on or off (Step 4f)", () => {
+    expect(capture.cheekLeftSpeaking).toEqual(captureCorrectionOff.cheekLeftSpeaking);
+    expect(capture.squintLeftSpeaking).toEqual(captureCorrectionOff.squintLeftSpeaking);
+    const cheekMin = hyper3dMorphCalibration.cheekSquintLeft.usefulMin;
+    const lidMin = hyper3dMorphCalibration.eyeSquintLeft.usefulMin;
+    const total = capture.cheekLeftSpeaking.length;
+    const cheekShare = capture.cheekLeftSpeaking.filter((v) => v > cheekMin).length / total;
+    const lidShare = capture.squintLeftSpeaking.filter((v) => v > lidMin).length / total;
+    const lowSmile = capture.smileLeftSpeaking
+      .map((v, i) => (v <= hyper3dMorphCalibration.mouthSmileLeft.usefulMin ? i : -1))
+      .filter((i) => i >= 0);
+    // eslint-disable-next-line no-console
+    console.log(
+      "\nNON-MOUTH WARMTH — Step 4f\n" +
+        `  cheek share ${cheekShare.toFixed(4)}  lid share ${lidShare.toFixed(4)}\n` +
+        `  on the ${lowSmile.length} low-smile frames: cheek visible ${lowSmile.filter((i) => capture.cheekLeftSpeaking[i] > cheekMin).length}, ` +
+        `lids visible ${lowSmile.filter((i) => capture.squintLeftSpeaking[i] > lidMin).length}\n`,
+    );
+    expect(Math.abs(cheekShare - STEP_4F_CHEEK_RENDERING_SHARE)).toBeLessThanOrEqual(BASELINE_GOLDEN.warmth.tolerance);
+    expect(Math.abs(lidShare - BASELINE_GOLDEN.eyeSoftening.renderingShareOfSpeakingFrames))
+      .toBeLessThanOrEqual(BASELINE_GOLDEN.eyeSoftening.tolerance);
   });
 
   it("renders semantic affect on the great majority of speaking frames", () => {
