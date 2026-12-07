@@ -66,6 +66,14 @@ import {
 import type { Hyper3dEngineReviewFrame } from "./hyper3dLiveSpeechAdapter";
 import { measureHyper3dViewport } from "./hyper3dViewportDiagnostics";
 import {
+  getHyper3dPresenceReviewLayers,
+  Hyper3dPresenceReviewLayer,
+  hyper3dPresenceReviewAvailable,
+  isHyper3dPresenceReviewPage,
+} from "./hyper3dPresenceReview";
+import { Hyper3dLivePresence, isHyper3dLivePresenceEnabled } from "./hyper3dLivePresence";
+import { applyHyper3dRenderReview, hyper3dRenderReviewAvailable } from "./hyper3dRenderReview";
+import {
   captureHyper3dAssetResourceTiming,
   countHyper3dOrchestratorFrame,
   failHyper3dPhase,
@@ -581,6 +589,8 @@ export function createHyper3dEngineFactory(live: Hyper3dLiveInputs): Hyper3dEngi
     const appearance = applyAcceptedHyper3dAppearance(scene, init.scene, init.renderer, {
       preserveAuthoredHair: hyper3dPreservesAuthoredHair(CONFIG),
     });
+    // DEV-ONLY rendering experiment; "a" (the only production value) is a no-op.
+    if (hyper3dRenderReviewAvailable) applyHyper3dRenderReview(scene, init.scene, init.renderer, appearance.lights);
 
     // ── ONE RUNTIME PER MOUNT ───────────────────────────────────────────────
     markHyper3dPhase("controller-init");
@@ -589,8 +599,21 @@ export function createHyper3dEngineFactory(live: Hyper3dLiveInputs): Hyper3dEngi
     const performance = createHyper3dPerformance();
     const activePresence = new ActivePresenceDirector(live.getPayload().performance_seed ?? "solace-live");
     const warmthYield = new Hyper3dWarmthYieldFollower();
+    const presenceReview = hyper3dPresenceReviewAvailable ? new Hyper3dPresenceReviewLayer() : null;
+    /**
+     * Romy live presence (approved B3), behind VITE_HYPER3D_ROMY_LIVE_PRESENCE
+     * and for the Romy asset only. Never constructed otherwise, so every other
+     * avatar and the flag-off path are the production frame. One instance per
+     * mount: switching companion remounts the engine, so nothing carries over.
+     * The DEV review page owns its own frame and never gets it.
+     */
+    const livePresence =
+      isHyper3dLivePresenceEnabled(assetId) && !isHyper3dPresenceReviewPage() ? new Hyper3dLivePresence() : null;
+    let livePresenceClock = -1;
+    // The demo-only idle showcase would compete with live presence for the same
+    // face channels; with live presence on, presence owns idle and listening.
     const idleShowcase = createHyper3dIdleExpressionShowcaseRuntime({
-      enabled: isHyper3dIdleExpressionShowcaseEnabled(),
+      enabled: isHyper3dIdleExpressionShowcaseEnabled() && !livePresence,
     });
 
     // TEMPORARY DEV-ONLY live mouth probe (read-only). Remove with hyper3dMouthProbe.ts.
@@ -736,8 +759,50 @@ export function createHyper3dEngineFactory(live: Hyper3dLiveInputs): Hyper3dEngi
           },
         );
         const orchestratorEndMs = DEV_ENGINE_SPANS ? globalThis.performance.now() : 0;
-        const finalPose = resolved.pose;
-        const headMotion = resolved.headMotion;
+        let finalPose = resolved.pose;
+        let headMotion = resolved.headMotion;
+        // DEV-ONLY Romy presence review (variant B). `presenceReview` is null in
+        // production builds; with no layer enabled the frame is untouched (A).
+        if (presenceReview) {
+          const layers = getHyper3dPresenceReviewLayers();
+          if (layers.size > 0) {
+            const presented = presenceReview.apply(finalPose, headMotion, {
+              elapsedSeconds: context.elapsedSeconds,
+              deltaSeconds: delta,
+              isSpeaking: context.conversation.isSpeaking,
+              isListening: context.conversation.isListening,
+              isThinking: context.conversation.isThinking,
+              sentenceText: active?.placed.text ?? null,
+              sentenceIndex: active?.placed.index ?? null,
+              sentenceLocalTime: active?.localTime ?? 0,
+            }, layers);
+            finalPose = presented.pose;
+            headMotion = presented.headMotion;
+          } else {
+            presenceReview.publish(layers, context.conversation.isSpeaking ? "speaking" : context.conversation.isThinking ? "thinking" : "listening", finalPose, headMotion);
+          }
+          (globalThis as { __hyper3dPresence?: unknown }).__hyper3dPresence = presenceReview.getTelemetry();
+        }
+
+        if (livePresence) {
+          // A clock that runs backwards is a new session clock: start fresh.
+          if (context.elapsedSeconds < livePresenceClock - 0.5) livePresence.reset();
+          livePresenceClock = context.elapsedSeconds;
+          const presented = livePresence.apply(finalPose, headMotion, {
+            elapsedSeconds: context.elapsedSeconds,
+            deltaSeconds: delta,
+            isSpeaking: context.conversation.isSpeaking,
+            isListening: context.conversation.isListening,
+            isThinking: context.conversation.isThinking,
+            sentenceText: active?.placed.text ?? null,
+            sentenceIndex: active?.placed.index ?? null,
+            turnId: planningTurnId,
+          });
+          finalPose = presented.pose;
+          headMotion = presented.headMotion;
+          // DEV-only: inspect state / affect in the console during manual testing.
+          if (import.meta.env.DEV === true) (globalThis as { __romyLivePresence?: unknown }).__romyLivePresence = livePresence.snapshot();
+        }
 
         // The writes, in the accepted order.
         const morphStartMs = DEV_ENGINE_SPANS ? globalThis.performance.now() : 0;
