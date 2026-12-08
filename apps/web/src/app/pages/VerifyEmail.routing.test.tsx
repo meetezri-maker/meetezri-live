@@ -130,3 +130,29 @@ describe('VerifyEmail post-verification destination', () => {
     expect(currentPath()).toBe('/verify-email');
   });
 });
+
+describe('VerifyEmail keeps its dark photographic scene under saved Light Appearance', () => {
+  it('renders inside the auth-scene root that the shared stylesheet scopes to', () => {
+    authState = { user: null, profile: null };
+    const { container } = renderVerifyEmail();
+    const root = container.querySelector('#solace-auth-scene');
+    expect(root).not.toBeNull();
+    expect(root).toHaveClass('solace-login-page');
+    expect(root).toContainElement(screen.getByRole('heading', { name: 'Check your email' }));
+    expect(root).toContainElement(screen.getByRole('button', { name: 'Resend email' }));
+    expect(root).toContainElement(screen.getByRole('link', { name: /Back to Login/ }));
+  });
+
+  it('still resends to the pending address and starts the cooldown', async () => {
+    authState = { user: null, profile: null };
+    const { api } = await import('@/lib/api');
+    vi.mocked(api.resendVerificationEmailPublic).mockResolvedValue(undefined as never);
+    renderVerifyEmail();
+
+    screen.getByRole('button', { name: 'Resend email' }).click();
+    await waitFor(() => expect(api.resendVerificationEmailPublic).toHaveBeenCalledWith('someone@example.com'));
+    const cooling = await screen.findByRole('button', { name: /Resend email in 60s/ });
+    expect(cooling).toBeDisabled();
+    expect(api.resendVerificationEmail).not.toHaveBeenCalled();
+  });
+});

@@ -1,7 +1,7 @@
 /*
- * Login and Signup keep their dark photographic scene in every saved appearance.
+ * Login, Signup, Verify Email and Invite keep their dark scene in every saved appearance.
  *
- * Each page's photo backdrop is a fixed dark layer, but the global light rules
+ * Each page's backdrop is a fixed dark layer (Invite: the dark root itself), but the global light rules
  * (styles/solace-light-system.css "Auth shells" and the `[class*="text-white"]`, `bg-white/`,
  * `border-white/` and input remaps) repaint the copy, buttons and inputs for a pale page. That left
  * navy text and white inputs on the dark photo after a member saved Light Appearance and logged out.
@@ -12,7 +12,7 @@
  * (inline style) and the star layer (unlayered CSS) must keep theirs. Theme tokens and the saved
  * preference are untouched. Content portalled out of the root (popovers, toasts) is not covered.
  *
- * Only one auth page renders at a time, so the pages share one id: `solace-auth-scene`.
+ * Only one auth page root renders at a time, so the pages opt in with one id: `solace-auth-scene`.
  */
 html[data-theme="light"] #solace-auth-scene,
 html[data-theme="light"] #solace-auth-scene *,
@@ -27,4 +27,21 @@ html[data-theme="light"] #solace-auth-scene :is([class*="bg-white/"], input, tex
 html[data-ezri-theme="light"] #solace-auth-scene,
 html[data-ezri-theme="light"] #solace-auth-scene :is([class*="bg-white/"], input, textarea, select) {
   background: revert-layer !important;
+}
+
+/*
+ * Exception (measured): the shared <Input> renders its own password visibility toggle as
+ * `text-muted-foreground hover:text-foreground`. Those are theme tokens, so `revert-layer` cannot restore them:
+ * under light they resolve to #667085 / #101828, which measured 2.8-3.2:1 (hover: navy) on the dark field
+ * (dark appearance: 5.3-7.0:1). Only Invite uses that built-in toggle; Login and Signup render their own.
+ * The colours below are the dark-appearance token values from styles/theme.css.
+ */
+html[data-theme="light"] #solace-auth-scene input + button.text-muted-foreground,
+html[data-ezri-theme="light"] #solace-auth-scene input + button.text-muted-foreground {
+  color: #a7a1b8 !important;
+}
+
+html[data-theme="light"] #solace-auth-scene input + button.text-muted-foreground:hover,
+html[data-ezri-theme="light"] #solace-auth-scene input + button.text-muted-foreground:hover {
+  color: rgba(244, 244, 245, 0.96) !important;
 }

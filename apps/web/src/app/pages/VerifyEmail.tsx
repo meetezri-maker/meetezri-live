@@ -13,6 +13,7 @@ import {
   maskEmail,
   storePendingVerification,
 } from "@/lib/pendingVerification";
+import "./auth-scene.css";
 
 const VERIFY_HERO_BG = "/solace/login-cinematic-lock.png";
 const VERIFY_NAV_H = "72px";
@@ -391,7 +392,9 @@ export function VerifyEmail() {
   }, [profile?.signup_type, user?.email, verificationEmail]);
 
   return (
+    // The id scopes auth-scene.css (shared with Login, Signup and Invite), which keeps this dark photographic scene readable under saved Light Appearance.
     <motion.div
+      id="solace-auth-scene"
       className="solace-login-page flex min-h-screen flex-col overflow-x-hidden bg-[#0a0b1e] text-[#f4f4f8]"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}

@@ -10,6 +10,7 @@ import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
 import { useAuth } from "../contexts/AuthContext";
 import { cn } from "@/lib/utils";
+import "./auth-scene.css";
 
 const INVITE_PANEL_SHELL = cn(
   "relative w-full overflow-visible rounded-[20px] border border-[#e879a9]/20 sm:rounded-[22px]",
@@ -173,14 +174,16 @@ export function InviteCreatePassword() {
 
   if (!ready) {
     return (
-      <div className="solace-login-page flex min-h-screen items-center justify-center bg-[#050612] text-[#f4f4f8]">
+      // The id scopes auth-scene.css (shared with Login, Signup and Verify Email). Both roots opt in, so the dark
+      // scene survives saved Light Appearance while the invitation loads and once the form shows.
+      <div id="solace-auth-scene" className="solace-login-page flex min-h-screen items-center justify-center bg-[#050612] text-[#f4f4f8]">
         <Loader2 className="h-10 w-10 animate-spin text-violet-400" />
       </div>
     );
   }
 
   return (
-    <div className="solace-login-page relative flex min-h-screen flex-col overflow-x-hidden bg-[#050612] text-[#f4f4f8]">
+    <div id="solace-auth-scene" className="solace-login-page relative flex min-h-screen flex-col overflow-x-hidden bg-[#050612] text-[#f4f4f8]">
       <PublicNav variant="cinematic" />
 
       <main className="relative z-10 flex flex-1 flex-col justify-center py-10 sm:py-16">
