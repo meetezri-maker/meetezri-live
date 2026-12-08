@@ -3,7 +3,7 @@ import { companionDisplayName } from '@meetezri/shared';
 import prisma from '../../lib/prisma';
 import { deriveConversationTitle } from './conversationTitle';
 import type { ConversationMessage } from './conversations.schema';
-import { ConversationError, defaultConversationTitle } from './conversations.service';
+import { ConversationError, defaultConversationTitle, wasManuallyRenamed } from './conversations.service';
 import type { EzriChatRequest, EzriHistoryItem } from './ezriChatClient';
 import type { TextChatAccessCode, TextChatGate } from './textChatEntitlements';
 import { usageWindowFor } from './usageWindow';
@@ -158,7 +158,7 @@ export async function reserveTurn(
 
       const conversation = await tx.chat_conversations.findFirst({
         where: { id: conversationId, user_id: userId },
-        select: { id: true, companion_key: true, title: true },
+        select: { id: true, companion_key: true, title: true, updated_at: true, last_message_at: true },
       });
       if (!conversation) {
         throw new ConversationError('CONVERSATION_NOT_FOUND', 404, 'This conversation isn’t available.');
@@ -264,13 +264,24 @@ export async function reserveTurn(
 
       // The failed row being replaced does not count as an earlier message.
       const isFirstUserMessage = priorUserMessages - (existing ? 1 : 0) === 0;
-      const derived = isFirstUserMessage && conversation.title === defaultConversationTitle(conversation.companion_key)
+      // A title the member chose (rename) is never replaced, even if it equals the default text.
+      const renamed = wasManuallyRenamed(conversation);
+      const derived =
+        isFirstUserMessage &&
+        !renamed &&
+        conversation.title === defaultConversationTitle(conversation.companion_key)
         ? deriveConversationTitle(content)
         : '';
 
+      // Keep the rename marker (updated_at > last_message_at) across this write, so a failed first
+      // send that is retried still sees the member's title as chosen.
       await tx.chat_conversations.update({
         where: { id: conversationId },
-        data: { last_message_at: at, updated_at: at, ...(derived ? { title: derived } : {}) },
+        data: {
+          last_message_at: at,
+          updated_at: renamed ? new Date(at.getTime() + 1) : at,
+          ...(derived ? { title: derived } : {}),
+        },
       });
 
       return {

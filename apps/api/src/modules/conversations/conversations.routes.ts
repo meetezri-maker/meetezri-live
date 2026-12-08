@@ -8,7 +8,9 @@ import {
   listConversationsQuerySchema,
   listMessagesQuerySchema,
   messageListResponseSchema,
+  renameConversationSchema,
   type CreateConversationInput,
+  type RenameConversationInput,
   type ListConversationsQuery,
   type ListMessagesQuery,
 } from './conversations.schema';
@@ -23,7 +25,7 @@ import { registerSendMessageRoute } from './conversations.send';
  * has created the tables). The frontend flag `VITE_CONVERSATIONS_ENABLED` is separate.
  *
  * Scope: create / list / get / read messages (Phase 1) and send + stream a reply (Phase 2, see
- * conversations.send.ts). Deletion is pending decision D6. Identity always comes from the verified
+ * conversations.send.ts), rename (PATCH /:id) and permanent delete (DELETE /:id). Identity always comes from the verified
  * JWT (`request.user.sub`); no route accepts a user id from the client.
  */
 
@@ -154,6 +156,51 @@ export async function conversationsRoutes(app: FastifyInstance) {
       try {
         const { id } = request.params as { id: string };
         return await service.listMessages(userIdOf(request), id, request.query as ListMessagesQuery);
+      } catch (error) {
+        return handleError(reply, error);
+      }
+    }
+  );
+
+  // Rename: owner only (another member's id is a 404, like a missing one).
+  app.patch(
+    '/:id',
+    {
+      schema: {
+        tags: ['Conversations'],
+        params: conversationParamsSchema,
+        body: renameConversationSchema,
+        response: { 200: conversationSummarySchema, ...errorResponses },
+      },
+      preHandler: [app.authenticate],
+    },
+    async (request, reply) => {
+      try {
+        const { id } = request.params as { id: string };
+        const { title } = request.body as RenameConversationInput;
+        return await service.renameConversation(userIdOf(request), id, title);
+      } catch (error) {
+        return handleError(reply, error);
+      }
+    }
+  );
+
+  // Permanent delete of the conversation and its messages: owner only, 204 on success.
+  app.delete(
+    '/:id',
+    {
+      schema: {
+        tags: ['Conversations'],
+        params: conversationParamsSchema,
+        response: errorResponses,
+      },
+      preHandler: [app.authenticate],
+    },
+    async (request, reply) => {
+      try {
+        const { id } = request.params as { id: string };
+        await service.deleteConversation(userIdOf(request), id);
+        return reply.code(204).send();
       } catch (error) {
         return handleError(reply, error);
       }

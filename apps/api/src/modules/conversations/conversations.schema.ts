@@ -30,6 +30,28 @@ export const createConversationSchema = z
   })
   .strict();
 
+/**
+ * Member-chosen title (rename). Shorter than the column limit (TITLE_MAX_CHARS) so it fits a
+ * sidebar row; the web client enforces the same limit (`conversationList.ts` → `validateConversationTitle`). Whitespace —
+ * including newlines — collapses to single spaces, so a title is always one line.
+ */
+export const RENAME_TITLE_MAX_CHARS = 80;
+
+export const renameConversationSchema = z
+  .object({
+    title: z
+      .string()
+      .max(RENAME_TITLE_MAX_CHARS * 4)
+      .transform((value) => value.replace(/\s+/g, ' ').trim())
+      .pipe(
+        z
+          .string()
+          .min(1, { message: 'Enter a title.' })
+          .max(RENAME_TITLE_MAX_CHARS, { message: `Titles can be up to ${RENAME_TITLE_MAX_CHARS} characters.` })
+      ),
+  })
+  .strict();
+
 export const conversationParamsSchema = z.object({
   id: z.string().uuid(),
 });
@@ -91,6 +113,7 @@ export const errorResponseSchema = z.object({
 });
 
 export type CreateConversationInput = z.infer<typeof createConversationSchema>;
+export type RenameConversationInput = z.infer<typeof renameConversationSchema>;
 export type ListConversationsQuery = z.infer<typeof listConversationsQuerySchema>;
 export type ListMessagesQuery = z.infer<typeof listMessagesQuerySchema>;
 export type ConversationSummary = z.infer<typeof conversationSummarySchema>;

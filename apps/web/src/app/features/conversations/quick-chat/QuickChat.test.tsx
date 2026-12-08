@@ -232,6 +232,68 @@ describe("Quick chat flow (desktop panel)", () => {
   });
 });
 
+describe("Quick chat after rename / delete", () => {
+  it("a renamed thread resumes with the new title and the same messages", async () => {
+    const user = userEvent.setup();
+    const { service } = renderShell();
+    let panel = await startWith(user, "Tessa");
+    const id = service.getSnapshot().conversations[0].id;
+    await user.type(within(panel).getByRole("textbox", { name: "Message Tessa" }), "Before rename{Enter}");
+    expect(await within(panel).findByText(MOCK_REPLY_TEXT, {}, SLOW)).toBeInTheDocument();
+    await user.click(within(panel).getByRole("button", { name: "Minimize chat" }));
+
+    await act(() => service.renameConversation(id, "Renamed elsewhere"));
+
+    await user.click(screen.getByRole("button", { name: "Resume chat with Tessa" }));
+    panel = screen.getByRole("dialog", { name: "Quick chat with Tessa" });
+    expect(within(panel).getByRole("region", { name: "Conversation with Tessa: Renamed elsewhere" })).toBeInTheDocument();
+    expect(within(panel).getByText("Before rename")).toBeInTheDocument();
+  });
+
+  it("deleting the minimized thread clears the resume chip", async () => {
+    const user = userEvent.setup();
+    const { service } = renderShell();
+    const panel = await startWith(user, "Andre");
+    const id = service.getSnapshot().conversations[0].id;
+    await user.click(within(panel).getByRole("button", { name: "Minimize chat" }));
+    expect(screen.getByRole("button", { name: "Resume chat with Andre" })).toBeInTheDocument();
+
+    await act(() => service.deleteConversation(id));
+
+    await waitFor(() => expect(screen.queryByRole("button", { name: /Resume chat/ })).toBeNull());
+    expect(launcher()).toHaveAccessibleName("Start a conversation");
+  });
+
+  it("deleting the open thread mid-reply closes the window and the reply never returns", async () => {
+    const user = userEvent.setup();
+    const service = testService({ seeded: false, replyDelayMs: 400 });
+    renderShell("/app/journal", service);
+    const panel = await startWith(user, "Romy");
+    const id = service.getSnapshot().conversations[0].id;
+    await user.type(within(panel).getByRole("textbox", { name: "Message Romy" }), "Mid reply{Enter}");
+    expect(service.getSnapshot().typingIds).toContain(id);
+
+    await act(() => service.deleteConversation(id));
+
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Quick chat with Romy" })).toBeNull());
+    await act(() => new Promise((resolve) => setTimeout(resolve, 600)));
+    expect(service.getSnapshot().conversations).toEqual([]);
+    expect(service.getSnapshot().messagesById[id]).toBeUndefined();
+    expect(screen.queryByText(MOCK_REPLY_TEXT)).toBeNull();
+    expect(launcher()).toHaveAccessibleName("Start a conversation");
+  });
+
+  it("deleting a different conversation leaves the quick-chat thread alone", async () => {
+    const user = userEvent.setup();
+    const service = testService({ seeded: false });
+    const other = await service.createConversation({ companionKey: "Bianca" });
+    renderShell("/app/journal", service);
+    await startWith(user, "Sasha");
+    await act(() => service.deleteConversation(other.id));
+    expect(screen.getByRole("dialog", { name: "Quick chat with Sasha" })).toBeInTheDocument();
+  });
+});
+
 describe("Quick chat on mobile (bottom sheet)", () => {
   beforeEach(() => stubMatchMedia({ [DESKTOP_QUERY]: false }));
 

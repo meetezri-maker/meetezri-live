@@ -85,10 +85,25 @@ function takeError() {
 let idSeq = 0;
 const newId = () => `00000000-0000-4000-8000-${String(++idSeq).padStart(12, '0')}`;
 
-jest.mock('../../lib/prisma', () => ({
-  __esModule: true,
-  default: {
+jest.mock('../../lib/prisma', () => {
+  const client: any = {
+    // Interactive transactions run against the same fake (rename/delete take the member lock).
+    $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(client)),
+    $executeRaw: jest.fn(async () => 0),
     chat_conversations: {
+      update: jest.fn(async ({ where, data, select }: any) => {
+        takeError();
+        const row = store.conversations.find((r) => matches(r, where));
+        if (!row) throw Object.assign(new Error('not found'), { code: 'P2025' });
+        Object.assign(row, data);
+        return project(row, select);
+      }),
+      deleteMany: jest.fn(async ({ where }: any) => {
+        takeError();
+        const before = store.conversations.length;
+        store.conversations = store.conversations.filter((r) => !matches(r, where));
+        return { count: before - store.conversations.length };
+      }),
       create: jest.fn(async ({ data, select }: any) => {
         takeError();
         const now = new Date();
@@ -121,9 +136,16 @@ jest.mock('../../lib/prisma', () => ({
         takeError();
         return sortBy(store.messages.filter((r) => matches(r, where)), orderBy).slice(0, take);
       }),
+      deleteMany: jest.fn(async ({ where }: any) => {
+        takeError();
+        const before = store.messages.length;
+        store.messages = store.messages.filter((r) => !matches(r, where));
+        return { count: before - store.messages.length };
+      }),
     },
-  },
-}));
+  };
+  return { __esModule: true, default: client };
+});
 
 // Imported after the mock so the service binds to the fake client.
 import { conversationsRoutes } from './conversations.routes';
@@ -249,9 +271,22 @@ describe('Conversations API', () => {
       ['POST', '/api/conversations'],
       ['GET', '/api/conversations/00000000-0000-4000-8000-000000000999'],
       ['GET', '/api/conversations/00000000-0000-4000-8000-000000000999/messages'],
+      ['PATCH', '/api/conversations/00000000-0000-4000-8000-000000000999'],
+      ['DELETE', '/api/conversations/00000000-0000-4000-8000-000000000999'],
     ])('%s %s requires a token', async (method, url) => {
-      const res = await app.inject({ method: method as any, url, payload: method === 'POST' ? { companion_key: 'Alex' } : undefined });
+      const payload = method === 'POST' ? { companion_key: 'Alex' } : method === 'PATCH' ? { title: 'x' } : undefined;
+      const res = await app.inject({ method: method as any, url, payload });
       expect(res.statusCode).toBe(401);
+    });
+
+    it('never renames or deletes without a token', async () => {
+      const conv = seedConversation(USER_A, { title: 'Keep me' });
+      seedMessage(conv, 0);
+      await app.inject({ method: 'PATCH', url: `/api/conversations/${conv.id}`, payload: { title: 'Hijacked' } });
+      await app.inject({ method: 'DELETE', url: `/api/conversations/${conv.id}` });
+      expect(store.conversations).toHaveLength(1);
+      expect(store.conversations[0].title).toBe('Keep me');
+      expect(store.messages).toHaveLength(1);
     });
   });
 
@@ -453,6 +488,138 @@ describe('Conversations API', () => {
       await app.inject({ method: 'GET', url: `/api/conversations/${conv.id}/messages`, headers: asA });
       const call = (prisma as any).chat_messages.findMany.mock.calls[0][0];
       expect(call.where).toMatchObject({ conversation_id: conv.id, user_id: USER_A });
+    });
+  });
+
+  describe('PATCH /api/conversations/:id (rename)', () => {
+    const rename = (id: string, payload: unknown, headers: Record<string, string> = asA) =>
+      app.inject({ method: 'PATCH', url: `/api/conversations/${id}`, headers, payload: payload as any });
+
+    it('renames the caller’s conversation and keeps id, companion and messages', async () => {
+      const conv = seedConversation(USER_A, { title: 'New chat with Romy' });
+      seedMessage(conv, 0, { content: 'hello' });
+
+      const res = await rename(conv.id, { title: '  Sleep   and\n stress  ' });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.headers['cache-control']).toBe('private, no-store');
+      expect(res.json()).toMatchObject({ id: conv.id, companion_key: 'Sara Mitchell', title: 'Sleep and stress', preview: 'hello' });
+      expect(store.messages).toHaveLength(1);
+      expect((prisma as any).$executeRaw).toHaveBeenCalled(); // member turn lock
+    });
+
+    it('persists: the list and the conversation read back the new title', async () => {
+      const conv = seedConversation(USER_A);
+      await rename(conv.id, { title: 'Evening check-in' });
+
+      const list = await app.inject({ method: 'GET', url: '/api/conversations', headers: asA });
+      const one = await app.inject({ method: 'GET', url: `/api/conversations/${conv.id}`, headers: asA });
+      expect(list.json().items[0].title).toBe('Evening check-in');
+      expect(one.json().title).toBe('Evening check-in');
+    });
+
+    it('marks the title as member-chosen (updated_at after last_message_at) without reordering the list', async () => {
+      const at = new Date('2026-11-01T10:00:00.000Z');
+      const conv = seedConversation(USER_A, { last_message_at: at, updated_at: at });
+      await rename(conv.id, { title: 'Mine' });
+      expect(store.conversations[0].updated_at.getTime()).toBeGreaterThan(at.getTime());
+      expect(store.conversations[0].last_message_at).toEqual(at);
+    });
+
+    it.each([
+      ['empty', { title: '' }],
+      ['whitespace only', { title: '   \n\t ' }],
+      ['81 characters', { title: 'x'.repeat(81) }],
+      ['not a string', { title: 42 }],
+      ['missing', {}],
+      ['an extra field (no user id spoofing)', { title: 'ok', user_id: USER_B }],
+    ])('rejects a title that is %s (400) and keeps the old title', async (_label, payload) => {
+      const conv = seedConversation(USER_A, { title: 'Original' });
+      const res = await rename(conv.id, payload);
+      expect(res.statusCode).toBe(400);
+      expect(store.conversations[0].title).toBe('Original');
+    });
+
+    it('accepts exactly 80 characters', async () => {
+      const conv = seedConversation(USER_A);
+      const res = await rename(conv.id, { title: 'y'.repeat(80) });
+      expect(res.statusCode).toBe(200);
+    });
+
+    it('answers 404 for another user’s conversation — identical to a missing one — and changes nothing', async () => {
+      const conv = seedConversation(USER_A, { title: 'Private' });
+      const foreign = await rename(conv.id, { title: 'Taken over' }, asB);
+      const missing = await rename('00000000-0000-4000-8000-000000000999', { title: 'Taken over' }, asB);
+      expect(foreign.statusCode).toBe(404);
+      expect(foreign.json()).toEqual(missing.json());
+      expect(store.conversations[0].title).toBe('Private');
+      expect((prisma as any).chat_conversations.update).not.toHaveBeenCalled();
+    });
+
+    it('rejects a non-uuid id', async () => {
+      expect((await rename('not-a-uuid', { title: 'x' })).statusCode).toBe(400);
+    });
+  });
+
+  describe('DELETE /api/conversations/:id', () => {
+    const remove = (id: string, headers: Record<string, string> = asA) =>
+      app.inject({ method: 'DELETE', url: `/api/conversations/${id}`, headers });
+
+    it('permanently deletes the conversation and its messages, and nothing else', async () => {
+      const target = seedConversation(USER_A);
+      const keep = seedConversation(USER_A);
+      const other = seedConversation(USER_B);
+      seedMessage(target, 0);
+      seedMessage(target, 1);
+      const keptMessage = seedMessage(keep, 0);
+      const othersMessage = seedMessage(other, 0);
+
+      const res = await remove(target.id);
+
+      expect(res.statusCode).toBe(204);
+      expect(res.body).toBe('');
+      expect(res.headers['cache-control']).toBe('private, no-store');
+      expect(store.conversations.map((c) => c.id).sort()).toEqual([keep.id, other.id].sort());
+      expect(store.messages.map((m) => m.id).sort()).toEqual([keptMessage.id, othersMessage.id].sort());
+      expect((prisma as any).$executeRaw).toHaveBeenCalled(); // member turn lock
+    });
+
+    it('scopes every delete by owner', async () => {
+      const conv = seedConversation(USER_A);
+      await remove(conv.id);
+      expect((prisma as any).chat_messages.deleteMany.mock.calls[0][0].where).toEqual({ conversation_id: conv.id, user_id: USER_A });
+      expect((prisma as any).chat_conversations.deleteMany.mock.calls[0][0].where).toEqual({ id: conv.id, user_id: USER_A });
+    });
+
+    it('is gone afterwards: reads and a second delete answer 404', async () => {
+      const conv = seedConversation(USER_A);
+      await remove(conv.id);
+      expect((await app.inject({ method: 'GET', url: `/api/conversations/${conv.id}`, headers: asA })).statusCode).toBe(404);
+      expect((await app.inject({ method: 'GET', url: `/api/conversations/${conv.id}/messages`, headers: asA })).statusCode).toBe(404);
+      expect((await remove(conv.id)).statusCode).toBe(404);
+      const list = await app.inject({ method: 'GET', url: '/api/conversations', headers: asA });
+      expect(list.json().items).toEqual([]);
+    });
+
+    it('answers 404 for another user’s conversation — identical to a missing one — and deletes nothing', async () => {
+      const conv = seedConversation(USER_A);
+      seedMessage(conv, 0);
+      const foreign = await remove(conv.id, asB);
+      const missing = await remove('00000000-0000-4000-8000-000000000999', asB);
+      expect(foreign.statusCode).toBe(404);
+      expect(foreign.json()).toEqual(missing.json());
+      expect(store.conversations).toHaveLength(1);
+      expect(store.messages).toHaveLength(1);
+      expect((prisma as any).chat_messages.deleteMany).not.toHaveBeenCalled();
+      expect((prisma as any).chat_conversations.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it('maps a missing table to 503 and deletes nothing', async () => {
+      const conv = seedConversation(USER_A);
+      store.nextError = Object.assign(new Error('relation does not exist'), { code: 'P2021' });
+      const res = await remove(conv.id);
+      expect(res.statusCode).toBe(503);
+      expect(store.conversations).toHaveLength(1);
     });
   });
 });

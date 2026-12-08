@@ -6,6 +6,7 @@ import { formatConversationListDate } from "../conversationList";
 import { resolveConversationCompanion } from "../conversationCompanions";
 import type { ConversationSummary } from "../types";
 import { CompanionAvatar } from "./CompanionAvatar";
+import { ConversationRowMenu } from "./ConversationActions";
 import { CONVERSATION_LIST_PANEL_ID } from "./ConversationStage";
 import {
   conversationsField,
@@ -25,6 +26,9 @@ interface ConversationListPanelProps {
   onQueryChange: (value: string) => void;
   selectedId: string | null;
   onStartNew: () => void;
+  /** Row menu actions (three-dot). Omitted = no menu. */
+  onRename?: (conversation: ConversationSummary) => void;
+  onDelete?: (conversation: ConversationSummary) => void;
   className?: string;
 }
 
@@ -37,8 +41,11 @@ export function ConversationListPanel({
   onQueryChange,
   selectedId,
   onStartNew,
+  onRename,
+  onDelete,
   className,
 }: ConversationListPanelProps) {
+  const withMenu = Boolean(onRename && onDelete);
   return (
     <section
       id={CONVERSATION_LIST_PANEL_ID}
@@ -105,12 +112,13 @@ export function ConversationListPanel({
               const companion = resolveConversationCompanion(conversation.companionKey);
               const active = conversation.id === selectedId;
               return (
-                <li key={conversation.id}>
+                <li key={conversation.id} className="group relative">
                   <Link
                     to={`${CONVERSATIONS_ROUTE_PATH}/${encodeURIComponent(conversation.id)}`}
                     aria-current={active ? "page" : undefined}
                     className={cn(
                       "flex w-full items-center gap-3 rounded-2xl border border-transparent px-2.5 py-2.5 text-left transition-colors",
+                      withMenu && "pr-11",
                       "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fuchsia-300/70",
                       active
                         ? conversationsRowActive
@@ -133,6 +141,14 @@ export function ConversationListPanel({
                       </span>
                     </span>
                   </Link>
+                  {onRename && onDelete ? (
+                    <ConversationRowMenu
+                      conversation={conversation}
+                      active={active}
+                      onRename={onRename}
+                      onDelete={onDelete}
+                    />
+                  ) : null}
                 </li>
               );
             })}

@@ -59,10 +59,22 @@ export interface ConversationService {
   sendMessage(input: SendMessageInput): Promise<ConversationMessage>;
   /** Re-sends a `failed` user message in place. */
   retryMessage(messageId: string): Promise<ConversationMessage>;
+  /**
+   * Sets a member-chosen title (trimmed, 1–80 chars; see `validateConversationTitle`). Not
+   * optimistic: the list changes only after the server accepts it, so a failure keeps the old title.
+   * A renamed title is never replaced by the automatic first-message title.
+   */
+  renameConversation(conversationId: string, title: string): Promise<ConversationSummary>;
+  /**
+   * Permanently deletes the conversation and its messages. After the server confirms, it leaves the
+   * snapshot, its in-flight reply is cancelled, and no late response can bring it back.
+   */
+  deleteConversation(conversationId: string): Promise<void>;
 }
 
 export type ConversationServiceErrorCode =
   | "EMPTY_MESSAGE"
+  | "INVALID_TITLE"
   | "NOT_FOUND"
   | "BUSY"
   | "SEND_FAILED"

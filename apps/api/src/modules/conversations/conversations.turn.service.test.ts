@@ -154,6 +154,72 @@ describe('reserveTurn', () => {
     expect(tx.chat_conversations.update.mock.calls[0][0].data).not.toHaveProperty('title');
   });
 
+  it('never replaces a member-chosen title, even one equal to the default text', async () => {
+    const created = new Date('2026-11-01T10:00:00.000Z');
+    const renamedAt = new Date('2026-11-01T10:05:00.000Z');
+    counts({ priorUser: 0 });
+    tx.chat_conversations.findFirst.mockResolvedValue({
+      id: CONV,
+      companion_key: 'Sara Mitchell',
+      title: 'New chat with Romy', // typed back in by the member
+      updated_at: renamedAt,
+      last_message_at: created,
+    });
+    await reserve('i could not sleep last night');
+    expect(tx.chat_conversations.update.mock.calls[0][0].data).not.toHaveProperty('title');
+  });
+
+  it('keeps the rename marker through the first send, so a failed-then-retried send cannot retitle', async () => {
+    const created = new Date('2026-11-01T10:00:00.000Z');
+    const renamed = {
+      id: CONV,
+      companion_key: 'Sara Mitchell',
+      title: 'New chat with Romy',
+      updated_at: new Date('2026-11-01T10:05:00.000Z'),
+      last_message_at: created,
+    };
+    counts({ priorUser: 0 });
+    tx.chat_conversations.findFirst.mockResolvedValue(renamed);
+    await reserve('i could not sleep last night');
+    const written = tx.chat_conversations.update.mock.calls[0][0].data;
+    expect(written).not.toHaveProperty('title');
+    expect(written.updated_at.getTime()).toBeGreaterThan(written.last_message_at.getTime());
+
+    // The send failed; the member retries the same message. The row now carries what was written.
+    tx.chat_conversations.update.mockClear();
+    counts({ priorUser: 1 });
+    tx.chat_messages.findFirst.mockResolvedValue({ id: 'failed-row', status: 'failed' });
+    tx.chat_conversations.findFirst.mockResolvedValue({ ...renamed, updated_at: written.updated_at, last_message_at: written.last_message_at });
+    await reserve('i could not sleep last night');
+    expect(tx.chat_conversations.update.mock.calls[0][0].data).not.toHaveProperty('title');
+  });
+
+  it('writes equal timestamps for a conversation that was never renamed', async () => {
+    counts({ priorUser: 1 });
+    await reserve();
+    const written = tx.chat_conversations.update.mock.calls[0][0].data;
+    expect(written.updated_at).toEqual(written.last_message_at);
+  });
+
+  it('still derives the title for an untouched default (updated_at equals last_message_at)', async () => {
+    const created = new Date('2026-11-01T10:00:00.000Z');
+    counts({ priorUser: 0 });
+    tx.chat_conversations.findFirst.mockResolvedValue({
+      id: CONV,
+      companion_key: 'Sara Mitchell',
+      title: 'New chat with Romy',
+      updated_at: created,
+      last_message_at: created,
+    });
+    await reserve('i could not sleep last night');
+    expect(tx.chat_conversations.update.mock.calls[0][0].data.title).toBe('I could not sleep last night');
+  });
+
+  it('reads the rename marker under the member lock', async () => {
+    await reserve();
+    expect(tx.chat_conversations.findFirst.mock.calls[0][0].select).toMatchObject({ updated_at: true, last_message_at: true });
+  });
+
   it('404s for a conversation the member does not own, before any write', async () => {
     tx.chat_conversations.findFirst.mockResolvedValue(null);
     await expect(reserve()).rejects.toMatchObject({ code: 'CONVERSATION_NOT_FOUND', statusCode: 404 });

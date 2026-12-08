@@ -19,6 +19,8 @@ import {
  * ids cannot be probed. `chat_messages` additionally carries `user_id`, enforced equal to the
  * conversation owner by a composite foreign key.
  *
+ * Rename and delete take the member's turn lock (see `lockMemberTurns`).
+ *
  * ISOLATION: this module touches only `chat_conversations` / `chat_messages`. It never reads or
  * writes `app_sessions`, `session_messages`, credits, or subscriptions.
  */
@@ -230,6 +232,73 @@ export async function getConversation(userId: string, conversationId: string): P
   });
   if (!row) throw notFound();
   return toSummary(row);
+}
+
+/**
+ * Same per-member advisory lock `reserveTurn` takes, so a rename or delete can never interleave
+ * with a send's reservation (which reads the title and writes the user message).
+ */
+async function lockMemberTurns(tx: { $executeRaw: typeof prisma.$executeRaw }, userId: string) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`chat_turn:${userId}`}::text))`;
+}
+
+/**
+ * MANUAL TITLES. A rename bumps `updated_at` strictly past `last_message_at`; create and
+ * completeTurn keep the two equal, and reserveTurn keeps the gap when it is already there.
+ * `reserveTurn` treats `updated_at > last_message_at` as "the member chose this title" and never
+ * replaces it with an automatic one — even if the member typed the default title back in.
+ * Automatic titling only happens on the first user message, which reserveTurn handles while the
+ * marker is still intact; once that message completes no later write can retitle the thread.
+ * Any NEW write to chat_conversations must keep this invariant (or move to a title_is_custom
+ * column). No schema change needed today.
+ */
+export function wasManuallyRenamed(row: { updated_at?: Date | null; last_message_at?: Date | null }): boolean {
+  if (!row.updated_at || !row.last_message_at) return false;
+  return row.updated_at.getTime() > row.last_message_at.getTime();
+}
+
+/** Renames the caller's conversation. Companion, messages and id are untouched. */
+export async function renameConversation(
+  userId: string,
+  conversationId: string,
+  title: string
+): Promise<ConversationSummary> {
+  return prisma.$transaction(async (tx) => {
+    await lockMemberTurns(tx, userId);
+    const owned = await tx.chat_conversations.findFirst({
+      where: { id: conversationId, user_id: userId },
+      select: { id: true, last_message_at: true },
+    });
+    if (!owned) throw notFound();
+    // Strictly after last_message_at (see wasManuallyRenamed), even if clocks disagree by a little.
+    const updatedAt = new Date(Math.max(Date.now(), owned.last_message_at.getTime() + 1));
+    const row = await tx.chat_conversations.update({
+      where: { id: owned.id },
+      data: { title, updated_at: updatedAt },
+      select: summarySelect,
+    });
+    return toSummary(row);
+  });
+}
+
+/**
+ * Permanently deletes the caller's conversation and its messages. Messages are removed explicitly
+ * (owner-scoped) and also by the composite FK's ON DELETE CASCADE. Nothing else is touched: other
+ * conversations, companion settings, profiles, voice sessions and billing are out of scope. The
+ * planned chat_token_usage ledger references conversations with ON DELETE SET NULL, so billable
+ * usage history will survive a delete once that ledger exists.
+ */
+export async function deleteConversation(userId: string, conversationId: string): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    await lockMemberTurns(tx, userId);
+    const owned = await tx.chat_conversations.findFirst({
+      where: { id: conversationId, user_id: userId },
+      select: { id: true },
+    });
+    if (!owned) throw notFound();
+    await tx.chat_messages.deleteMany({ where: { conversation_id: owned.id, user_id: userId } });
+    await tx.chat_conversations.deleteMany({ where: { id: owned.id, user_id: userId } });
+  });
 }
 
 export async function listMessages(

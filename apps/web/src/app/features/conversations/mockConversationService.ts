@@ -6,7 +6,12 @@
  * - Companion replies are a fixed, neutral, clearly-labelled simulated message.
  */
 import { resolveConversationCompanion } from "./conversationCompanions";
-import { deriveConversationTitle, sortConversationsByRecent, toPreviewExcerpt } from "./conversationList";
+import {
+  deriveConversationTitle,
+  sortConversationsByRecent,
+  toPreviewExcerpt,
+  validateConversationTitle,
+} from "./conversationList";
 import {
   ConversationServiceError,
   type ConversationService,
@@ -32,6 +37,8 @@ export interface MockConversationServiceOptions {
   replyDelayMs?: number;
   /** Test hook: force a send to fail. */
   shouldFail?: (content: string) => boolean;
+  /** Test hook: force a rename or delete to fail. */
+  shouldFailMutation?: (kind: "rename" | "delete", conversationId: string) => boolean;
   now?: () => number;
   /** Account isolation: the user this preview store belongs to (never shared across accounts). */
   ownerId?: string | null;
@@ -66,6 +73,11 @@ export function createMockConversationService(options: MockConversationServiceOp
   let sequence = 0;
   const listeners = new Set<() => void>();
   const inFlight = new Set<string>();
+  /** Deleted here: a simulated reply still in flight can never bring one back. */
+  const deletedIds = new Set<string>();
+  /** Member-chosen titles are never replaced by the automatic first-message title. */
+  const renamedIds = new Set<string>();
+  const turnControllers = new Map<string, AbortController>();
 
   let snapshot: ConversationsSnapshot = { conversations, messagesById, typingIds };
   let disposed = false;
@@ -81,6 +93,7 @@ export function createMockConversationService(options: MockConversationServiceOp
   const findConversation = (id: string) => conversations.find((c) => c.id === id) ?? null;
 
   const appendMessage = (message: ConversationMessage) => {
+    if (deletedIds.has(message.conversationId)) return;
     messagesById = {
       ...messagesById,
       [message.conversationId]: [...(messagesById[message.conversationId] ?? []), message],
@@ -88,6 +101,7 @@ export function createMockConversationService(options: MockConversationServiceOp
   };
 
   const replaceMessage = (message: ConversationMessage) => {
+    if (deletedIds.has(message.conversationId)) return;
     messagesById = {
       ...messagesById,
       [message.conversationId]: (messagesById[message.conversationId] ?? []).map((m) =>
@@ -109,11 +123,17 @@ export function createMockConversationService(options: MockConversationServiceOp
   /** Delivers `userMessage` and produces the simulated reply. */
   async function deliver(userMessage: ConversationMessage, signal?: AbortSignal): Promise<ConversationMessage> {
     const { conversationId } = userMessage;
+    // Deleting the conversation aborts this turn; so does the caller's own signal.
+    const turnAbort = new AbortController();
+    if (signal?.aborted) turnAbort.abort();
+    else signal?.addEventListener("abort", () => turnAbort.abort(), { once: true });
+    turnControllers.set(conversationId, turnAbort);
     inFlight.add(conversationId);
     setTyping(conversationId, true);
     publish();
     try {
-      await wait(replyDelayMs, signal);
+      await wait(replyDelayMs, turnAbort.signal);
+      if (deletedIds.has(conversationId)) throw new ConversationServiceError("ABORTED", "Cancelled");
       if (options.shouldFail?.(userMessage.content)) {
         throw new ConversationServiceError("SEND_FAILED", "The preview could not deliver this message.");
       }
@@ -139,6 +159,7 @@ export function createMockConversationService(options: MockConversationServiceOp
         ? error
         : new ConversationServiceError("SEND_FAILED", "The preview could not deliver this message.");
     } finally {
+      if (turnControllers.get(conversationId) === turnAbort) turnControllers.delete(conversationId);
       inFlight.delete(conversationId);
       setTyping(conversationId, false);
       publish();
@@ -217,7 +238,7 @@ export function createMockConversationService(options: MockConversationServiceOp
         status: "pending",
       };
       appendMessage(userMessage);
-      const derived = hadUserMessage ? "" : deriveConversationTitle(text);
+      const derived = hadUserMessage || renamedIds.has(conversationId) ? "" : deriveConversationTitle(text);
       touchConversation(conversationId, {
         ...(derived ? { title: derived } : {}),
         preview: toPreviewExcerpt(text),
@@ -239,6 +260,36 @@ export function createMockConversationService(options: MockConversationServiceOp
       const pending = { ...message, status: "pending" as const };
       replaceMessage(pending);
       return deliver(pending);
+    },
+    async renameConversation(conversationId, rawTitle) {
+      const checked = validateConversationTitle(rawTitle);
+      if (!checked.ok) throw new ConversationServiceError("INVALID_TITLE", checked.message);
+      if (!findConversation(conversationId)) {
+        throw new ConversationServiceError("NOT_FOUND", "This conversation isn’t available.");
+      }
+      if (options.shouldFailMutation?.("rename", conversationId)) {
+        throw new ConversationServiceError("SEND_FAILED", "The preview couldn’t rename this conversation.");
+      }
+      renamedIds.add(conversationId);
+      conversations = conversations.map((c) =>
+        c.id === conversationId ? { ...c, title: checked.title, updatedAt: iso() } : c
+      );
+      publish();
+      return findConversation(conversationId)!;
+    },
+    async deleteConversation(conversationId) {
+      if (options.shouldFailMutation?.("delete", conversationId)) {
+        throw new ConversationServiceError("SEND_FAILED", "The preview couldn’t delete this conversation.");
+      }
+      deletedIds.add(conversationId);
+      turnControllers.get(conversationId)?.abort();
+      turnControllers.delete(conversationId);
+      conversations = conversations.filter((c) => c.id !== conversationId);
+      const { [conversationId]: _removed, ...rest } = messagesById;
+      messagesById = rest;
+      typingIds = typingIds.filter((id) => id !== conversationId);
+      renamedIds.delete(conversationId);
+      publish();
     },
   };
 }

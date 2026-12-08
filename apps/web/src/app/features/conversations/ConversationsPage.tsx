@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { ChatPanel } from "./components/ChatPanel";
 import { CompanionSelectorDialog } from "./components/CompanionSelectorDialog";
+import { DeleteConversationDialog, RenameConversationDialog } from "./components/ConversationActions";
 import { ConversationListPanel } from "./components/ConversationListPanel";
 import {
   ConversationNotFoundState,
@@ -16,7 +18,7 @@ import { filterConversationsByTitle } from "./conversationList";
 import { CONVERSATIONS_ROUTE_PATH } from "./conversationsFlag";
 import { useConversationService, useConversationsSnapshot } from "./ConversationsServiceContext";
 import { useMediaQuery, WIDE_DESKTOP_QUERY } from "./hooks/useMediaQuery";
-import type { ConversationCompanionKey } from "./types";
+import type { ConversationCompanionKey, ConversationSummary } from "./types";
 import { useStartConversation } from "./useStartConversation";
 
 const EMPTY_MESSAGES: never[] = [];
@@ -102,6 +104,29 @@ export function ConversationsPage() {
     setSelectorOpen(true);
   };
 
+  // Rename / Delete (row menu). The dialogs only close after the server answers.
+  const [renaming, setRenaming] = useState<ConversationSummary | null>(null);
+  const [deleting, setDeleting] = useState<ConversationSummary | null>(null);
+  // Id being deleted: while the request runs, its thread is not reported as "not found" when it
+  // leaves the snapshot a moment before we navigate away.
+  const [removingId, setRemovingId] = useState<string | null>(null);
+
+  const renameConversation = (id: string, title: string) => service.renameConversation(id, title);
+
+  const deleteConversation = async (id: string) => {
+    setRemovingId(id);
+    try {
+      await service.deleteConversation(id);
+    } catch (error) {
+      setRemovingId(null);
+      throw error;
+    }
+    // The open thread was deleted: back to the empty Conversations state.
+    if (conversationId === id) navigate(CONVERSATIONS_ROUTE_PATH, { replace: true });
+    setRemovingId(null);
+    toast.success("Conversation deleted.");
+  };
+
   const startConversation = async (companionKey: ConversationCompanionKey) => {
     setSelectorOpen(false);
     const created = await start(companionKey);
@@ -127,6 +152,8 @@ export function ConversationsPage() {
         className={stageClass}
       />
     );
+  } else if (conversationId && conversationId === removingId) {
+    stage = <ConversationStartState onStartNew={openSelector} listToggle={listToggle} className={stageClass} />;
   } else if (resolvingDeepLink) {
     stage = <LoadingConversationState className={stageClass} />;
   } else if (conversationId) {
@@ -176,6 +203,8 @@ export function ConversationsPage() {
           onQueryChange={setQuery}
           selectedId={selected?.id ?? null}
           onStartNew={openSelector}
+          onRename={setRenaming}
+          onDelete={setDeleting}
           className={cn(
             "w-full lg:w-[21rem] lg:shrink-0 xl:w-[23rem]",
             inThread && "max-lg:hidden",
@@ -195,6 +224,16 @@ export function ConversationsPage() {
         </div>
       </div>
       <CompanionSelectorDialog open={selectorOpen} onOpenChange={setSelectorOpen} onConfirm={startConversation} />
+      <RenameConversationDialog
+        conversation={renaming}
+        onClose={() => setRenaming(null)}
+        onSave={renameConversation}
+      />
+      <DeleteConversationDialog
+        conversation={deleting}
+        onClose={() => setDeleting(null)}
+        onConfirm={deleteConversation}
+      />
     </div>
   );
 }

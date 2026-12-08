@@ -15,7 +15,7 @@
  *   the companion (the API stores no synthetic messages).
  */
 import { resolveConversationCompanion } from "./conversationCompanions";
-import { sortConversationsByRecent, toPreviewExcerpt } from "./conversationList";
+import { sortConversationsByRecent, toPreviewExcerpt, validateConversationTitle } from "./conversationList";
 import {
   ConversationServiceError,
   type ConversationService,
@@ -229,6 +229,15 @@ export function createApiConversationService(options: ApiConversationServiceOpti
   /** Failed user message id -> the client id to retry it with. */
   const retryIds = new Map<string, { clientMessageId: string; content: string }>();
   let listPromise: Promise<ConversationSummary[]> | null = null;
+  /**
+   * Conversations deleted in this session. A response that started before the delete (list load,
+   * title refresh, message fetch, an active stream) can never bring one back into the snapshot.
+   */
+  const deletedIds = new Set<string>();
+  /** Titles the member set here; a stale response from before the rename cannot revert them. */
+  const titleOverrides = new Map<string, string>();
+  /** The active reply per conversation, so deleting it cancels the stream. */
+  const turnControllers = new Map<string, AbortController>();
 
   const publish = () => {
     if (disposed) return; // a disposed (previous-account) service never updates any UI
@@ -236,12 +245,19 @@ export function createApiConversationService(options: ApiConversationServiceOpti
     listeners.forEach((listener) => listener());
   };
 
+  const withOverride = (summary: ConversationSummary): ConversationSummary => {
+    const title = titleOverrides.get(summary.id);
+    return title !== undefined ? { ...summary, title } : summary;
+  };
+
   const upsertConversation = (summary: ConversationSummary) => {
+    if (deletedIds.has(summary.id)) return;
     const others = conversations.filter((c) => c.id !== summary.id);
-    conversations = sortConversationsByRecent([summary, ...others]);
+    conversations = sortConversationsByRecent([withOverride(summary), ...others]);
   };
 
   const setMessages = (conversationId: string, list: ConversationMessage[]) => {
+    if (deletedIds.has(conversationId)) return;
     messagesById = { ...messagesById, [conversationId]: list };
   };
 
@@ -283,12 +299,14 @@ export function createApiConversationService(options: ApiConversationServiceOpti
   }
 
   async function fetchConversation(id: string): Promise<ConversationSummary | null> {
+    if (deletedIds.has(id)) return null;
     const res = await request(`/conversations/${encodeURIComponent(id)}`);
     if (res.status === 404 || res.status === 400) return null;
     const summary = toSummary(await readJson<ApiSummary>(res));
+    if (deletedIds.has(id)) return null;
     upsertConversation(summary);
     publish();
-    return summary;
+    return conversations.find((c) => c.id === id) ?? null;
   }
 
   async function streamTurn(
@@ -296,8 +314,12 @@ export function createApiConversationService(options: ApiConversationServiceOpti
     content: string,
     clientMessageId: string,
     localUserId: string,
-    signal?: AbortSignal
+    callerSignal?: AbortSignal
   ): Promise<ConversationMessage> {
+    // Deleting the conversation aborts this turn (see deleteConversation).
+    const turnAbort = new AbortController();
+    turnControllers.set(conversationId, turnAbort);
+    const signal = linkSignals(callerSignal, turnAbort.signal);
     inFlight.add(conversationId);
     setTyping(conversationId, true);
     publish();
@@ -432,6 +454,7 @@ export function createApiConversationService(options: ApiConversationServiceOpti
       void fetchConversation(conversationId).catch(() => undefined);
       return reply;
     } finally {
+      if (turnControllers.get(conversationId) === turnAbort) turnControllers.delete(conversationId);
       inFlight.delete(conversationId);
       setTyping(conversationId, false);
       publish();
@@ -453,6 +476,8 @@ export function createApiConversationService(options: ApiConversationServiceOpti
       inFlight.clear();
       retryIds.clear();
       messagesLoaded.clear();
+      turnControllers.clear();
+      titleOverrides.clear();
       conversations = [];
       messagesById = {};
       typingIds = [];
@@ -475,7 +500,10 @@ export function createApiConversationService(options: ApiConversationServiceOpti
           const body = await readJson<{ items: ApiSummary[] }>(res);
           if (stopped()) throw new ConversationServiceError("ABORTED", "Cancelled");
           // Keep anything created locally while the list was loading.
-          const loaded = body.items.map(toSummary);
+          const loaded = body.items
+            .map(toSummary)
+            .filter((c) => !deletedIds.has(c.id))
+            .map(withOverride);
           const loadedIds = new Set(loaded.map((c) => c.id));
           conversations = sortConversationsByRecent([...loaded, ...conversations.filter((c) => !loadedIds.has(c.id))]);
           listStatus = "ready";
@@ -492,6 +520,7 @@ export function createApiConversationService(options: ApiConversationServiceOpti
     },
 
     async getConversation(id) {
+      if (deletedIds.has(id)) return null;
       const known = conversations.find((c) => c.id === id);
       if (known) return known;
       return fetchConversation(id);
@@ -506,6 +535,9 @@ export function createApiConversationService(options: ApiConversationServiceOpti
       const res = await request(`/conversations/${encodeURIComponent(conversationId)}/messages?limit=${MESSAGES_LIMIT}`);
       const body = await readJson<{ items: ApiMessage[] }>(res);
       if (stopped()) throw new ConversationServiceError("ABORTED", "Cancelled");
+      if (deletedIds.has(conversationId)) {
+        throw new ConversationServiceError("NOT_FOUND", "This conversation isn’t available.");
+      }
       const stored = body.items.map(toMessage);
       // Older pages are not loaded yet (the thread shows the latest 100); the welcome line only
       // belongs above the true start of a thread.
@@ -571,6 +603,51 @@ export function createApiConversationService(options: ApiConversationServiceOpti
       );
       publish();
       return streamTurn(message.conversationId, retry.content, retry.clientMessageId, messageId);
+    },
+
+    async renameConversation(conversationId, rawTitle) {
+      const checked = validateConversationTitle(rawTitle);
+      if (!checked.ok) throw new ConversationServiceError("INVALID_TITLE", checked.message);
+      if (deletedIds.has(conversationId) || !conversations.some((c) => c.id === conversationId)) {
+        throw new ConversationServiceError("NOT_FOUND", "This conversation isn’t available.");
+      }
+      const res = await request(`/conversations/${encodeURIComponent(conversationId)}`, {
+        method: "PATCH",
+        body: JSON.stringify({ title: checked.title }),
+      });
+      if (res.status === 400) {
+        throw new ConversationServiceError("INVALID_TITLE", "That title can’t be used. Please try another.");
+      }
+      const saved = toSummary(await readJson<ApiSummary>(res));
+      if (stopped()) throw new ConversationServiceError("ABORTED", "Cancelled");
+      if (deletedIds.has(conversationId)) {
+        throw new ConversationServiceError("NOT_FOUND", "This conversation isn’t available.");
+      }
+      titleOverrides.set(conversationId, saved.title);
+      // Only the title changes locally: preview and ordering keep any newer in-flight activity.
+      conversations = conversations.map((c) => (c.id === conversationId ? { ...c, title: saved.title } : c));
+      publish();
+      return conversations.find((c) => c.id === conversationId) ?? withOverride(saved);
+    },
+
+    async deleteConversation(conversationId) {
+      if (deletedIds.has(conversationId)) return;
+      const res = await request(`/conversations/${encodeURIComponent(conversationId)}`, { method: "DELETE" });
+      // 404: it no longer exists for this member (e.g. deleted in another tab) — same outcome.
+      if (!res.ok && res.status !== 404) await readJson<unknown>(res);
+      if (stopped()) throw new ConversationServiceError("ABORTED", "Cancelled");
+      deletedIds.add(conversationId);
+      turnControllers.get(conversationId)?.abort();
+      turnControllers.delete(conversationId);
+      conversations = conversations.filter((c) => c.id !== conversationId);
+      const { [conversationId]: removed = [], ...rest } = messagesById;
+      messagesById = rest;
+      for (const message of removed) retryIds.delete(message.id);
+      typingIds = typingIds.filter((id) => id !== conversationId);
+      messagesLoaded.delete(conversationId);
+      inFlight.delete(conversationId);
+      titleOverrides.delete(conversationId);
+      publish();
     },
   };
 }

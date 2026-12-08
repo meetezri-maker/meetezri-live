@@ -39,6 +39,21 @@ export function deriveConversationTitle(firstUserMessage: string): string {
   return `${base.charAt(0).toUpperCase()}${base.slice(1)}…`;
 }
 
+/** Longest member-chosen title. Same limit as the API (`RENAME_TITLE_MAX_CHARS`). */
+export const CONVERSATION_TITLE_MAX_CHARS = 80;
+
+/** Rename rule shared by the dialog and both services: whitespace collapsed, 1–80 characters. */
+export function validateConversationTitle(
+  raw: string
+): { ok: true; title: string } | { ok: false; message: string } {
+  const title = raw.replace(/\s+/g, " ").trim();
+  if (!title) return { ok: false, message: "Enter a title." };
+  if (title.length > CONVERSATION_TITLE_MAX_CHARS) {
+    return { ok: false, message: `Titles can be up to ${CONVERSATION_TITLE_MAX_CHARS} characters.` };
+  }
+  return { ok: true, title };
+}
+
 /** List preview excerpt: single line, ~60 characters. */
 export function toPreviewExcerpt(content: string): string {
   const text = content.replace(/\s+/g, " ").trim();
