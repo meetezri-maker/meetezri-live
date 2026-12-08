@@ -219,3 +219,35 @@ describe('Login redirect for an already-authenticated visitor', () => {
     expect(currentPath()).toBe('/login');
   });
 });
+
+describe('Login password visibility toggle (UI-004)', () => {
+  it('gives the toggle a 44x40 hit area inside the reserved padding and keeps it working', async () => {
+    const user = userEvent.setup();
+    renderLogin();
+
+    const input = screen.getByPlaceholderText('Enter your password') as HTMLInputElement;
+    const toggle = screen.getByRole('button', { name: 'Show password' });
+    const classes = toggle.className.split(/\s+/);
+    // Fills the input's right padding (pr-11 = 44px) top to bottom instead of an 18px icon.
+    expect(classes).toEqual(expect.arrayContaining(['absolute', 'inset-y-0', 'right-0', 'w-11', 'pr-0.5']));
+    expect(input.className.split(/\s+/)).toContain('pr-11');
+    expect(classes).not.toContain('top-1/2');
+    // Keyboard focus is an outline (theme-aware), and the toggle stays in the tab order.
+    expect(classes).toEqual(
+      expect.arrayContaining(['focus-visible:outline-2', 'focus-visible:outline-violet-200', '[html[data-theme=light]_&]:focus-visible:outline-violet-700']),
+    );
+    expect(toggle).toHaveAttribute('type', 'button');
+    expect(toggle.tabIndex).toBe(0);
+
+    await user.type(input, 'abc123');
+    expect(input).toHaveAttribute('type', 'password');
+    await user.click(toggle);
+    expect(input).toHaveAttribute('type', 'text');
+    expect(toggle).toHaveAccessibleName('Hide password');
+    expect(input.value).toBe('abc123');
+    await user.click(toggle);
+    expect(input).toHaveAttribute('type', 'password');
+    expect(toggle).toHaveAccessibleName('Show password');
+    expect(signInWithPassword).not.toHaveBeenCalled();
+  });
+});

@@ -80,7 +80,8 @@ export function PrelaunchNav() {
           <button
             type="button"
             onClick={() => openSignup("nav")}
-            className="landing-cta-glow rounded-full bg-gradient-to-r from-[#E91E63] to-[#9C27B0] px-6 py-2.5 text-[13px] font-medium text-white transition-transform hover:scale-[1.02] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 focus-visible:ring-offset-2 focus-visible:ring-offset-[#050816]"
+            // UI-134: the glow animation owns box-shadow and hid the ring; an outline is independent of it. Fixed light colour: the backdrop stays dark in both appearances.
+            className="landing-cta-glow rounded-full bg-gradient-to-r from-[#E91E63] to-[#9C27B0] px-6 py-2.5 text-[13px] font-medium text-white transition-transform hover:scale-[1.02] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f7f3ff]"
           >
             {PRIMARY_CTA_LABEL}
           </button>
@@ -126,7 +127,8 @@ export function PrelaunchNav() {
                 setMobileOpen(false);
                 openSignup("nav_mobile");
               }}
-              className="landing-cta-glow mt-2 inline-flex w-full items-center justify-center rounded-full bg-gradient-to-r from-[#E91E63] to-[#9C27B0] px-6 py-3 text-center text-sm font-medium text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+              // UI-134: outline instead of the glow-hidden ring; scroll-my-2 keeps it inside the scrolling menu; fixed light colour for the dark backdrop.
+              className="landing-cta-glow mt-2 inline-flex w-full scroll-my-2 items-center justify-center rounded-full bg-gradient-to-r from-[#E91E63] to-[#9C27B0] px-6 py-3 text-center text-sm font-medium text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f7f3ff]"
             >
               {PRIMARY_CTA_LABEL}
             </button>

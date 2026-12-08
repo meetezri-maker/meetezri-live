@@ -489,3 +489,34 @@ describe('Signup captures OAuth signup intent before the redirect', () => {
     expect(readIntent()).toBeNull();
   });
 });
+
+describe('Signup password visibility toggles (UI-004)', () => {
+  it('gives both toggles a 44x40 hit area and toggles each field independently', async () => {
+    const user = userEvent.setup();
+    renderSignup();
+
+    const password = screen.getByPlaceholderText('At least 8 characters') as HTMLInputElement;
+    const confirm = screen.getByPlaceholderText('Re-enter your password') as HTMLInputElement;
+    const toggles = screen.getAllByRole('button', { name: 'Show password' });
+    expect(toggles).toHaveLength(2);
+    for (const toggle of toggles) {
+      const classes = toggle.className.split(/\s+/);
+      expect(classes).toEqual(
+        expect.arrayContaining(['absolute', 'inset-y-0', 'right-0', 'w-11', 'pr-0.5', 'focus-visible:outline-2', 'focus-visible:outline-violet-200']),
+      );
+      expect(classes).not.toContain('top-1/2');
+      expect(toggle).toHaveAttribute('type', 'button');
+    }
+    expect(password.className.split(/\s+/)).toContain('pr-11');
+
+    await user.type(password, 'abcdefgh');
+    await user.click(toggles[0]);
+    expect(password).toHaveAttribute('type', 'text');
+    expect(confirm).toHaveAttribute('type', 'password');
+    expect(toggles[0]).toHaveAccessibleName('Hide password');
+    expect(password.value).toBe('abcdefgh');
+    await user.click(toggles[0]);
+    expect(password).toHaveAttribute('type', 'password');
+    expect(signUp).not.toHaveBeenCalled();
+  });
+});

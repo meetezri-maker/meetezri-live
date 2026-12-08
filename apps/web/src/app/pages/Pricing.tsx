@@ -337,7 +337,8 @@ function PaidPlanCard({
           className={cn(
             "w-full rounded-xl border-0 py-5 text-sm font-semibold",
             isPopular
-              ? "landing-cta-glow bg-gradient-to-r from-[#E91E63] to-[#9C27B0] text-white"
+              ? // UI-134: the glow animation hides Button's focus ring; add an outline (solid overrides Button's outline-none).
+                "landing-cta-glow bg-gradient-to-r from-[#E91E63] to-[#9C27B0] text-white focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-[color:var(--solace-ds-text)]"
               : "bg-white/10 text-white hover:bg-white/15",
           )}
           size="lg"

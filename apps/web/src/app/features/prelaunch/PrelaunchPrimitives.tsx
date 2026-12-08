@@ -99,8 +99,12 @@ export function FoundingMemberCta({
       className={cn(
         "landing-cta-glow inline-flex w-full items-center justify-center gap-2 rounded-xl",
         "bg-gradient-to-r from-[#E91E63] to-[#9C27B0] font-semibold text-white",
-        "transition-shadow focus-visible:outline-none focus-visible:ring-2",
-        "focus-visible:ring-white/80 focus-visible:ring-offset-2 focus-visible:ring-offset-[#050816]",
+        // UI-134: the `landing-cta-glow` animation owns box-shadow, so a ring never showed.
+        // An outline is independent of the animation (same treatment as the form submit, UI-129).
+        // Fixed light colour: these CTAs sit on a dark backdrop in both appearances, and
+        // --solace-ds-text turns navy under saved light.
+        "transition-shadow scroll-my-2 focus-visible:outline-2 focus-visible:outline-offset-2",
+        "focus-visible:outline-[#f7f3ff]",
         size === "xl"
           ? "px-8 py-4 text-base sm:w-auto sm:px-10 sm:text-lg"
           : "px-8 py-3.5 text-base sm:w-auto",

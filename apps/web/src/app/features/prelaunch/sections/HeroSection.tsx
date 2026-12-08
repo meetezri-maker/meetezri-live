@@ -116,7 +116,7 @@ export function HeroSection() {
           <button
             type="button"
             onClick={() => openSignup("hero")}
-            className="landing-cta-glow inline-flex w-full items-center justify-center rounded-xl bg-gradient-to-r from-[#E91E63] to-[#9C27B0] px-8 py-4 text-base font-semibold text-white transition-transform hover:scale-[1.02] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 focus-visible:ring-offset-2 focus-visible:ring-offset-[#050816] sm:w-auto"
+            className="landing-cta-glow inline-flex w-full items-center justify-center rounded-xl bg-gradient-to-r from-[#E91E63] to-[#9C27B0] px-8 py-4 text-base font-semibold text-white transition-transform hover:scale-[1.02] active:scale-[0.98] scroll-my-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f7f3ff] sm:w-auto"
           >
             {PRIMARY_CTA_LABEL}
           </button>

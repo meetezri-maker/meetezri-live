@@ -1056,4 +1056,29 @@ describe("pre-launch landing page structure", () => {
     const labels = within(menu).getAllByRole("button").map((button) => button.textContent?.trim());
     expect(labels).toEqual([...NAV_ITEMS.map((item) => item.label), PRIMARY_CTA_LABEL]);
   });
+  it("gives every glowing CTA an outline focus indicator instead of the glow-hidden ring (UI-134)", async () => {
+    const user = userEvent.setup();
+    const { container } = renderPage();
+
+    await user.click(screen.getByRole("button", { name: "Open menu" }));
+    const glowing = [...container.querySelectorAll<HTMLElement>(".landing-cta-glow")];
+    // Hero, desktop nav, mobile menu, the section CTAs and the form submit.
+    expect(glowing.length).toBeGreaterThanOrEqual(8);
+    expect(glowing.some((el) => el.closest("#prelaunch-mobile-menu"))).toBe(true);
+    for (const el of glowing) {
+      const classes = el.className.split(/\s+/);
+      expect(classes).toEqual(expect.arrayContaining(["focus-visible:outline-2", "focus-visible:outline-offset-2"]));
+      // The landing-cta-glow animation owns box-shadow, so ring utilities and outline-none hide focus.
+      expect(classes.filter((c) => c.startsWith("focus-visible:ring") || c === "focus-visible:outline-none")).toEqual([]);
+    }
+    // The CTA buttons sit on a dark backdrop in both appearances, so their outline colour is fixed
+    // light; the theme token turns navy under saved light. (The form submit sits on its card and keeps the token.)
+    const ctas = glowing.filter((el) => el.getAttribute("type") !== "submit");
+    expect(ctas.length).toBeGreaterThanOrEqual(8);
+    for (const el of ctas) {
+      expect(el.className.split(/\s+/)).toContain("focus-visible:outline-[#f7f3ff]");
+    }
+    const menuCta = within(document.getElementById("prelaunch-mobile-menu") as HTMLElement).getByRole("button", { name: PRIMARY_CTA_LABEL });
+    expect(menuCta.className.split(/\s+/)).toContain("scroll-my-2");
+  });
 });

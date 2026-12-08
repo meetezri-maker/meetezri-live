@@ -400,7 +400,8 @@ function LoginAuthPanel({
                         />
                         <button
                         type="button"
-                        className="absolute right-3.5 top-1/2 z-[1] -translate-y-1/2 text-violet-200/50 transition-colors hover:text-violet-100"
+                        // UI-004: a 44x40 hit area filling the input's reserved right padding (pr-11); the 18px icon stays 23px from the edge.
+                        className="absolute inset-y-0 right-0 z-[1] flex w-11 items-center justify-center rounded-r-xl pr-0.5 text-violet-200/50 transition-colors hover:text-violet-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-violet-200 [html[data-theme=light]_&]:focus-visible:outline-violet-700"
                         onClick={() => setShowPassword((v) => !v)}
                         aria-label={showPassword ? "Hide password" : "Show password"}
                         >
