@@ -2,7 +2,11 @@ import { companionDisplayName } from '@meetezri/shared';
 import prisma from '../../lib/prisma';
 import {
   PREVIEW_MAX_CHARS,
+  SEARCH_SNIPPET_MAX_CHARS,
   type ConversationListResponse,
+  type ConversationSearchItem,
+  type ConversationSearchResponse,
+  type SearchConversationsInput,
   type ConversationMessage,
   type ConversationSummary,
   type CreateConversationInput,
@@ -221,6 +225,150 @@ export async function listConversations(
 
   return {
     items: page.map(toSummary),
+    next_cursor: hasMore && last ? encodeCursor(last.last_message_at, last.id) : null,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Search
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Escapes LIKE wildcards so a member's `%`, `_` or `\` match literally. Prisma 5's `contains`
+ * passes the value into `LIKE '%' || $n || '%'` without escaping (Postgres' default LIKE escape is
+ * the backslash). The value is always a bound parameter — never interpolated into SQL.
+ */
+export function escapeLikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+}
+
+/**
+ * A one-line excerpt of `content` around the first case-insensitive occurrence of `query`, at most
+ * SEARCH_SNIPPET_MAX_CHARS long, with "…" where it was cut. Returns null when `query` is absent.
+ */
+export function buildSearchSnippet(content: string, query: string): string | null {
+  const text = content.replace(/\s+/g, ' ').trim();
+  const at = text.toLowerCase().indexOf(query.toLowerCase());
+  if (at < 0) return null;
+  const max = SEARCH_SNIPPET_MAX_CHARS;
+  if (text.length <= max) return text;
+  // Keep some lead-in before the match, then fill the rest after it.
+  const lead = Math.min(at, Math.max(24, Math.floor((max - query.length) / 3)));
+  let start = at - lead;
+  let end = Math.min(text.length, start + max - 2);
+  if (end - start < max - 2) start = Math.max(0, end - (max - 2));
+  // Snap to word boundaries where that loses little.
+  if (start > 0) {
+    const space = text.indexOf(' ', start);
+    if (space > start && space < at && space - start < 16) start = space + 1;
+  }
+  if (end < text.length) {
+    const space = text.lastIndexOf(' ', end);
+    if (space > at + query.length && end - space < 16) end = space;
+  }
+  return `${start > 0 ? '…' : ''}${text.slice(start, end).trim()}${end < text.length ? '…' : ''}`;
+}
+
+/**
+ * Searches the caller's conversations by title and by the text of their messages (member and
+ * companion). Case-insensitive; one entry per conversation; the sidebar's order (most recent
+ * activity first, ties by id) with the same opaque cursor as the list.
+ *
+ * OWNERSHIP: both the conversation and the message conditions are scoped by `user_id` from the
+ * verified JWT. Only titles, ids, timestamps and a short excerpt of the newest matching message
+ * are returned — never whole messages.
+ *
+ * COST: Postgres walks the member's conversations in `(user_id, last_message_at DESC, id DESC)`
+ * index order and checks each one's messages through `(conversation_id, created_at, id)`, stopping
+ * once a page is full. No full-text index is required at current volumes (see the proposed
+ * pg_trgm SQL in the change notes for when it would be).
+ */
+export async function searchConversations(
+  userId: string,
+  input: SearchConversationsInput
+): Promise<ConversationSearchResponse> {
+  const query = input.q;
+  const cursor = input.cursor ? decodeCursor(input.cursor) : null;
+  const pattern = escapeLikePattern(query);
+  const containsQuery = { contains: pattern, mode: 'insensitive' as const };
+
+  const rows = await prisma.chat_conversations.findMany({
+    where: {
+      user_id: userId,
+      AND: [
+        {
+          OR: [
+            { title: containsQuery },
+            { chat_messages: { some: { user_id: userId, content: containsQuery } } },
+          ],
+        },
+        ...(cursor
+          ? [
+              {
+                OR: [
+                  { last_message_at: { lt: cursor.at } },
+                  { last_message_at: cursor.at, id: { lt: cursor.id } },
+                ],
+              },
+            ]
+          : []),
+      ],
+    },
+    orderBy: [{ last_message_at: 'desc' }, { id: 'desc' }],
+    take: input.limit + 1,
+    select: {
+      id: true,
+      companion_key: true,
+      title: true,
+      created_at: true,
+      updated_at: true,
+      last_message_at: true,
+      // Newest matching message only: the conversation appears once however many messages match.
+      chat_messages: {
+        where: { user_id: userId, content: containsQuery },
+        orderBy: [{ created_at: 'desc' as const }, { id: 'desc' as const }],
+        take: 1,
+        select: { id: true, role: true, content: true, created_at: true },
+      },
+    },
+  });
+
+  const hasMore = rows.length > input.limit;
+  const page = hasMore ? rows.slice(0, input.limit) : rows;
+  const last = page[page.length - 1];
+  const needle = query.toLowerCase();
+
+  const items: ConversationSearchItem[] = [];
+  for (const row of page) {
+    const titleMatch = row.title.toLowerCase().includes(needle);
+    const message = row.chat_messages[0];
+    const snippet = message ? buildSearchSnippet(message.content, query) : null;
+    // Defensive: if the database matched something the literal comparison does not (e.g. a
+    // collation edge case), leave it out rather than show an unexplained result.
+    if (!titleMatch && !snippet) continue;
+    items.push({
+      id: row.id,
+      companion_key: row.companion_key,
+      title: row.title,
+      created_at: row.created_at.toISOString(),
+      updated_at: row.updated_at.toISOString(),
+      last_message_at: row.last_message_at.toISOString(),
+      title_match: titleMatch,
+      match:
+        message && snippet
+          ? {
+              message_id: message.id,
+              role: message.role as 'user' | 'assistant',
+              snippet,
+              created_at: message.created_at.toISOString(),
+            }
+          : null,
+    });
+  }
+
+  return {
+    items,
+    // From the last ROW, not the last item, so a filtered row never causes a gap or a repeat.
     next_cursor: hasMore && last ? encodeCursor(last.last_message_at, last.id) : null,
   };
 }

@@ -15,9 +15,15 @@
  *   the companion (the API stores no synthetic messages).
  */
 import { resolveConversationCompanion } from "./conversationCompanions";
-import { sortConversationsByRecent, toPreviewExcerpt, validateConversationTitle } from "./conversationList";
+import {
+  normalizeSearchQuery,
+  sortConversationsByRecent,
+  toPreviewExcerpt,
+  validateConversationTitle,
+} from "./conversationList";
 import {
   ConversationServiceError,
+  type ConversationSearchHit,
   type ConversationService,
   type ConversationsSnapshot,
   type SendMessageInput,
@@ -47,7 +53,19 @@ interface ApiMessage {
   created_at: string;
 }
 
+interface ApiSearchItem {
+  id: string;
+  companion_key: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+  last_message_at: string;
+  title_match: boolean;
+  match: { message_id: string; role: "user" | "assistant"; snippet: string; created_at: string } | null;
+}
+
 const LIST_LIMIT = 50;
+const SEARCH_LIMIT = 20;
 const MESSAGES_LIMIT = 100;
 
 export function welcomeText(displayName: string): string {
@@ -608,7 +626,8 @@ export function createApiConversationService(options: ApiConversationServiceOpti
     async renameConversation(conversationId, rawTitle) {
       const checked = validateConversationTitle(rawTitle);
       if (!checked.ok) throw new ConversationServiceError("INVALID_TITLE", checked.message);
-      if (deletedIds.has(conversationId) || !conversations.some((c) => c.id === conversationId)) {
+      // A search result may not be in the loaded list yet; the API decides ownership (404 otherwise).
+      if (deletedIds.has(conversationId)) {
         throw new ConversationServiceError("NOT_FOUND", "This conversation isn’t available.");
       }
       const res = await request(`/conversations/${encodeURIComponent(conversationId)}`, {
@@ -628,6 +647,53 @@ export function createApiConversationService(options: ApiConversationServiceOpti
       conversations = conversations.map((c) => (c.id === conversationId ? { ...c, title: saved.title } : c));
       publish();
       return conversations.find((c) => c.id === conversationId) ?? withOverride(saved);
+    },
+
+    async searchConversations(rawQuery, searchOptions = {}) {
+      const query = normalizeSearchQuery(rawQuery);
+      if (stopped(searchOptions.signal)) throw new ConversationServiceError("ABORTED", "Cancelled");
+      if (!query) return { query, items: [], nextCursor: null };
+      let res: Response;
+      try {
+        // POST: the terms stay out of URLs (server and proxy logs, browser history).
+        res = await request("/conversations/search", {
+          method: "POST",
+          body: JSON.stringify({
+            q: query,
+            limit: SEARCH_LIMIT,
+            ...(searchOptions.cursor ? { cursor: searchOptions.cursor } : {}),
+          }),
+          signal: searchOptions.signal,
+        });
+      } catch (error) {
+        if (stopped(searchOptions.signal)) throw new ConversationServiceError("ABORTED", "Cancelled");
+        if (error instanceof ConversationServiceError) throw error;
+        throw new ConversationServiceError("SEND_FAILED", "Couldn’t search right now. Check your connection and try again.");
+      }
+      const body = await readJson<{ items: ApiSearchItem[]; next_cursor: string | null }>(res);
+      // Disposed (sign-out / account switch) or superseded while the response was in flight.
+      if (stopped(searchOptions.signal)) throw new ConversationServiceError("ABORTED", "Cancelled");
+      const items: ConversationSearchHit[] = body.items
+        .filter((item) => !deletedIds.has(item.id))
+        .map((item) => {
+          const known = conversations.find((c) => c.id === item.id);
+          const conversation = withOverride({
+            ...toSummary({ ...item, preview: known?.preview ?? "" }),
+          });
+          return {
+            conversation,
+            titleMatch: item.title_match,
+            match: item.match
+              ? {
+                  messageId: item.match.message_id,
+                  role: item.match.role,
+                  snippet: item.match.snippet,
+                  createdAt: item.match.created_at,
+                }
+              : null,
+          };
+        });
+      return { query, items, nextCursor: body.next_cursor };
     },
 
     async deleteConversation(conversationId) {

@@ -67,6 +67,58 @@ export function sortConversationsByRecent(items: readonly ConversationSummary[])
   );
 }
 
+/** Longest search query (same limit as the API's `SEARCH_QUERY_MAX_CHARS`). */
+export const CONVERSATION_SEARCH_MAX_CHARS = 100;
+
+/** Search query as the API sees it: whitespace runs collapsed, ends trimmed, capped in length. */
+export function normalizeSearchQuery(raw: string): string {
+  return raw.replace(/\s+/g, " ").trim().slice(0, CONVERSATION_SEARCH_MAX_CHARS);
+}
+
+const SNIPPET_MAX_CHARS = 120;
+
+/**
+ * One-line excerpt of `content` around the first case-insensitive occurrence of `query`
+ * (≤120 characters, "…" where cut). Mirrors the API's `buildSearchSnippet`; null when absent.
+ */
+export function buildSearchSnippet(content: string, query: string): string | null {
+  const text = content.replace(/\s+/g, " ").trim();
+  const at = text.toLowerCase().indexOf(query.toLowerCase());
+  if (!query || at < 0) return null;
+  if (text.length <= SNIPPET_MAX_CHARS) return text;
+  const lead = Math.min(at, Math.max(24, Math.floor((SNIPPET_MAX_CHARS - query.length) / 3)));
+  let start = at - lead;
+  let end = Math.min(text.length, start + SNIPPET_MAX_CHARS - 2);
+  if (end - start < SNIPPET_MAX_CHARS - 2) start = Math.max(0, end - (SNIPPET_MAX_CHARS - 2));
+  if (start > 0) {
+    const space = text.indexOf(" ", start);
+    if (space > start && space < at && space - start < 16) start = space + 1;
+  }
+  if (end < text.length) {
+    const space = text.lastIndexOf(" ", end);
+    if (space > at + query.length && end - space < 16) end = space;
+  }
+  return `${start > 0 ? "…" : ""}${text.slice(start, end).trim()}${end < text.length ? "…" : ""}`;
+}
+
+/** Splits `text` into plain and matching parts (case-insensitive) for highlighting. */
+export function splitOnMatches(text: string, query: string): Array<{ text: string; match: boolean }> {
+  if (!query) return [{ text, match: false }];
+  const lower = text.toLowerCase();
+  const needle = query.toLowerCase();
+  const parts: Array<{ text: string; match: boolean }> = [];
+  let from = 0;
+  let at = lower.indexOf(needle, from);
+  while (at >= 0) {
+    if (at > from) parts.push({ text: text.slice(from, at), match: false });
+    parts.push({ text: text.slice(at, at + needle.length), match: true });
+    from = at + needle.length;
+    at = lower.indexOf(needle, from);
+  }
+  if (from < text.length) parts.push({ text: text.slice(from), match: false });
+  return parts;
+}
+
 /** Title search (case-insensitive). An empty query returns everything. */
 export function filterConversationsByTitle(
   items: readonly ConversationSummary[],

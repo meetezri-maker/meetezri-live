@@ -14,9 +14,9 @@ import {
   type ListToggle,
 } from "./components/ConversationStage";
 import { resolveConversationCompanion } from "./conversationCompanions";
-import { filterConversationsByTitle } from "./conversationList";
 import { CONVERSATIONS_ROUTE_PATH } from "./conversationsFlag";
 import { useConversationService, useConversationsSnapshot } from "./ConversationsServiceContext";
+import { useConversationSearch } from "./hooks/useConversationSearch";
 import { useMediaQuery, WIDE_DESKTOP_QUERY } from "./hooks/useMediaQuery";
 import type { ConversationCompanionKey, ConversationSummary } from "./types";
 import { useStartConversation } from "./useStartConversation";
@@ -56,7 +56,20 @@ export function ConversationsPage() {
   const getSignal = () => abortRef.current?.signal;
 
   const conversations = snapshot.conversations;
-  const visible = useMemo(() => filterConversationsByTitle(conversations, query), [conversations, query]);
+  // Titles and messages, searched by the service (server-side for the API). While the field has
+  // text the results replace the list; clearing it shows the list again in its usual order.
+  const search = useConversationSearch(service, query);
+  const searchItems = useMemo(
+    () =>
+      search.items.map((hit) => {
+        // A conversation also in the live list shows its current title (renamed, auto-titled).
+        const live = conversations.find((c) => c.id === hit.conversation.id);
+        return live && live.title !== hit.conversation.title
+          ? { ...hit, conversation: { ...hit.conversation, title: live.title } }
+          : hit;
+      }),
+    [search.items, conversations]
+  );
   const selected = conversationId ? conversations.find((c) => c.id === conversationId) ?? null : null;
   const companion = selected ? resolveConversationCompanion(selected.companionKey) : null;
   const preview = service.kind === "mock";
@@ -111,12 +124,17 @@ export function ConversationsPage() {
   // leaves the snapshot a moment before we navigate away.
   const [removingId, setRemovingId] = useState<string | null>(null);
 
-  const renameConversation = (id: string, title: string) => service.renameConversation(id, title);
+  const renameConversation = async (id: string, title: string) => {
+    const saved = await service.renameConversation(id, title);
+    search.patchTitle(id, saved.title);
+    return saved;
+  };
 
   const deleteConversation = async (id: string) => {
     setRemovingId(id);
     try {
       await service.deleteConversation(id);
+      search.remove(id);
     } catch (error) {
       setRemovingId(null);
       throw error;
@@ -196,8 +214,9 @@ export function ConversationsPage() {
           fixed width and the chat panel takes the rest, as in the desktop references. */}
       <div className="flex min-h-0 w-full flex-1 gap-4 xl:gap-5">
         <ConversationListPanel
-          conversations={visible}
+          conversations={conversations}
           totalCount={conversations.length}
+          search={{ ...search, items: searchItems }}
           preview={preview}
           query={query}
           onQueryChange={setQuery}

@@ -2,7 +2,10 @@ import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   conversationListResponseSchema,
   conversationParamsSchema,
+  conversationSearchResponseSchema,
   conversationSummarySchema,
+  searchConversationsSchema,
+  type SearchConversationsInput,
   createConversationSchema,
   errorResponseSchema,
   listConversationsQuerySchema,
@@ -25,7 +28,8 @@ import { registerSendMessageRoute } from './conversations.send';
  * has created the tables). The frontend flag `VITE_CONVERSATIONS_ENABLED` is separate.
  *
  * Scope: create / list / get / read messages (Phase 1) and send + stream a reply (Phase 2, see
- * conversations.send.ts), rename (PATCH /:id) and permanent delete (DELETE /:id). Identity always comes from the verified
+ * conversations.send.ts), rename (PATCH /:id), permanent delete (DELETE /:id) and search
+ * (POST /search). Identity always comes from the verified
  * JWT (`request.user.sub`); no route accepts a user id from the client.
  */
 
@@ -115,6 +119,28 @@ export async function conversationsRoutes(app: FastifyInstance) {
     async (request, reply) => {
       try {
         return await service.listConversations(userIdOf(request), request.query as ListConversationsQuery);
+      } catch (error) {
+        return handleError(reply, error);
+      }
+    }
+  );
+
+  // Search titles and message text. POST so the terms travel in the body: the API's request logger
+  // records URLs (query strings included), and search terms are member content. Registered before
+  // the parameterised routes for clarity; `/search` never collides with `/:id` (uuid-only).
+  app.post(
+    '/search',
+    {
+      schema: {
+        tags: ['Conversations'],
+        body: searchConversationsSchema,
+        response: { 200: conversationSearchResponseSchema, ...errorResponses },
+      },
+      preHandler: [app.authenticate],
+    },
+    async (request, reply) => {
+      try {
+        return await service.searchConversations(userIdOf(request), request.body as SearchConversationsInput);
       } catch (error) {
         return handleError(reply, error);
       }

@@ -7,13 +7,16 @@
  */
 import { resolveConversationCompanion } from "./conversationCompanions";
 import {
+  buildSearchSnippet,
   deriveConversationTitle,
+  normalizeSearchQuery,
   sortConversationsByRecent,
   toPreviewExcerpt,
   validateConversationTitle,
 } from "./conversationList";
 import {
   ConversationServiceError,
+  type ConversationSearchHit,
   type ConversationService,
   type ConversationsSnapshot,
   type SendMessageInput,
@@ -35,6 +38,8 @@ export interface MockConversationServiceOptions {
   createDelayMs?: number;
   /** Simulated latency before the companion reply. */
   replyDelayMs?: number;
+  /** Simulated search latency (lets the preview show the loading state). */
+  searchDelayMs?: number;
   /** Test hook: force a send to fail. */
   shouldFail?: (content: string) => boolean;
   /** Test hook: force a rename or delete to fail. */
@@ -65,6 +70,7 @@ function wait(ms: number, signal?: AbortSignal): Promise<void> {
 export function createMockConversationService(options: MockConversationServiceOptions = {}): ConversationService {
   const createDelayMs = options.createDelayMs ?? 450;
   const replyDelayMs = options.replyDelayMs ?? 900;
+  const searchDelayMs = options.searchDelayMs ?? 150;
   const now = options.now ?? (() => Date.now());
 
   let conversations: ConversationSummary[] = sortConversationsByRecent(options.seed?.conversations ?? []);
@@ -78,6 +84,10 @@ export function createMockConversationService(options: MockConversationServiceOp
   /** Member-chosen titles are never replaced by the automatic first-message title. */
   const renamedIds = new Set<string>();
   const turnControllers = new Map<string, AbortController>();
+  /** Welcome lines are UI copy (the API never stores them), so search skips them. */
+  const welcomeIds = new Set<string>();
+  /** Aborted by dispose(): a search from the previous account never resolves into the next one's UI. */
+  const lifetime = new AbortController();
 
   let snapshot: ConversationsSnapshot = { conversations, messagesById, typingIds };
   let disposed = false;
@@ -174,6 +184,7 @@ export function createMockConversationService(options: MockConversationServiceOp
     },
     dispose() {
       disposed = true;
+      lifetime.abort();
       listeners.clear();
       conversations = [];
       messagesById = {};
@@ -217,6 +228,7 @@ export function createMockConversationService(options: MockConversationServiceOp
       conversation.preview = toPreviewExcerpt(welcome.content);
       conversations = sortConversationsByRecent([conversation, ...conversations]);
       messagesById = { ...messagesById, [conversation.id]: [welcome] };
+      welcomeIds.add(welcome.id);
       publish();
       return conversation;
     },
@@ -290,6 +302,51 @@ export function createMockConversationService(options: MockConversationServiceOp
       typingIds = typingIds.filter((id) => id !== conversationId);
       renamedIds.delete(conversationId);
       publish();
+    },
+    async searchConversations(rawQuery, searchOptions = {}) {
+      const query = normalizeSearchQuery(rawQuery);
+      const signal = searchOptions.signal;
+      const abortIfStopped = () => {
+        if (disposed || lifetime.signal.aborted || signal?.aborted) {
+          throw new ConversationServiceError("ABORTED", "Cancelled");
+        }
+      };
+      abortIfStopped();
+      if (!query) return { query, items: [], nextCursor: null };
+      if (searchDelayMs > 0) {
+        const both = new AbortController();
+        const stop = () => both.abort();
+        lifetime.signal.addEventListener("abort", stop, { once: true });
+        signal?.addEventListener("abort", stop, { once: true });
+        try {
+          await wait(searchDelayMs, both.signal);
+        } finally {
+          lifetime.signal.removeEventListener("abort", stop);
+          signal?.removeEventListener("abort", stop);
+        }
+      }
+      abortIfStopped();
+      const needle = query.toLowerCase();
+      const items: ConversationSearchHit[] = [];
+      // Same rules as the API: one hit per conversation, newest matching message as the snippet,
+      // most recently active first. Only completed or in-progress text the member can see is used.
+      for (const conversation of sortConversationsByRecent(conversations)) {
+        if (deletedIds.has(conversation.id)) continue;
+        const titleMatch = conversation.title.toLowerCase().includes(needle);
+        const messages = messagesById[conversation.id] ?? [];
+        let match: ConversationSearchHit["match"] = null;
+        for (let i = messages.length - 1; i >= 0; i -= 1) {
+          const message = messages[i];
+          if (welcomeIds.has(message.id)) continue;
+          const snippet = buildSearchSnippet(message.content, query);
+          if (snippet) {
+            match = { messageId: message.id, role: message.role, snippet, createdAt: message.createdAt };
+            break;
+          }
+        }
+        if (titleMatch || match) items.push({ conversation, titleMatch, match });
+      }
+      return { query, items, nextCursor: null };
     },
   };
 }

@@ -68,6 +68,7 @@ function createInertService(kind: ConversationService["kind"]): ConversationServ
     retryMessage: refuse,
     renameConversation: refuse,
     deleteConversation: refuse,
+    searchConversations: refuse,
   };
 }
 

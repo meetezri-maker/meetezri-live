@@ -28,6 +28,33 @@ export interface ConversationsSnapshot {
   listStatus?: "idle" | "loading" | "ready" | "error";
 }
 
+/** One conversation matching a search (it appears once however many of its messages match). */
+export interface ConversationSearchHit {
+  conversation: ConversationSummary;
+  titleMatch: boolean;
+  /** Excerpt around the newest matching message; null when only the title matched. */
+  match: {
+    messageId: string;
+    role: ConversationMessage["role"];
+    snippet: string;
+    createdAt: string;
+  } | null;
+}
+
+export interface ConversationSearchResult {
+  /** The normalised query these results answer. */
+  query: string;
+  /** Most recently active first (the sidebar's order). */
+  items: ConversationSearchHit[];
+  /** Pass back as `cursor` for the next page; null when there are no more. */
+  nextCursor: string | null;
+}
+
+export interface SearchConversationsOptions {
+  signal?: AbortSignal;
+  cursor?: string | null;
+}
+
 export interface SendMessageInput {
   conversationId: string;
   content: string;
@@ -70,6 +97,13 @@ export interface ConversationService {
    * snapshot, its in-flight reply is cancelled, and no late response can bring it back.
    */
   deleteConversation(conversationId: string): Promise<void>;
+  /**
+   * Searches this owner's conversation titles and message text (case-insensitive; the query is
+   * trimmed and whitespace-collapsed). Read-only: it never changes the snapshot, so it cannot
+   * disturb the sidebar order or a reply that is streaming. Rejects with ABORTED when `signal`
+   * aborts or the service is disposed (sign-out, account switch).
+   */
+  searchConversations(query: string, options?: SearchConversationsOptions): Promise<ConversationSearchResult>;
 }
 
 export type ConversationServiceErrorCode =

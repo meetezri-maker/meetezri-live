@@ -46,10 +46,11 @@ describe("Conversations list", () => {
     const user = userEvent.setup();
     renderConversations();
     await user.type(screen.getByRole("searchbox"), "HABITS");
-    expect(within(historyList()).getAllByRole("listitem")).toHaveLength(1);
+    const results = await screen.findByRole("list", { name: "Search results" }, SLOW);
+    expect(within(results).getAllByRole("listitem")).toHaveLength(1);
     await user.clear(screen.getByRole("searchbox"));
     await user.type(screen.getByRole("searchbox"), "nothing like this");
-    expect(screen.getByText(/No conversations match/)).toBeInTheDocument();
+    expect(await screen.findByText(/No conversations match/, {}, SLOW)).toBeInTheDocument();
   });
 });
 

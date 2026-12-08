@@ -17,6 +17,10 @@ export const LIST_DEFAULT_LIMIT = 20;
 export const LIST_MAX_LIMIT = 50;
 export const MESSAGES_DEFAULT_LIMIT = 50;
 export const MESSAGES_MAX_LIMIT = 100;
+export const SEARCH_QUERY_MAX_CHARS = 100;
+export const SEARCH_DEFAULT_LIMIT = 20;
+export const SEARCH_MAX_LIMIT = 50;
+export const SEARCH_SNIPPET_MAX_CHARS = 120;
 
 export const createConversationSchema = z
   .object({
@@ -70,6 +74,27 @@ export const listMessagesQuerySchema = z.object({
   before: cursorSchema.optional(),
 });
 
+/**
+ * Search. Sent as a POST body, not a query string: the API's request logger records URLs, and
+ * search terms are member content. Whitespace runs collapse to one space; the ends are trimmed.
+ */
+export const searchConversationsSchema = z
+  .object({
+    q: z
+      .string()
+      .max(SEARCH_QUERY_MAX_CHARS * 4)
+      .transform((value) => value.replace(/\s+/g, ' ').trim())
+      .pipe(
+        z
+          .string()
+          .min(1, { message: 'Enter something to search for.' })
+          .max(SEARCH_QUERY_MAX_CHARS, { message: `Searches can be up to ${SEARCH_QUERY_MAX_CHARS} characters.` })
+      ),
+    limit: z.number().int().min(1).max(SEARCH_MAX_LIMIT).default(SEARCH_DEFAULT_LIMIT),
+    cursor: cursorSchema.optional(),
+  })
+  .strict();
+
 export const conversationSummarySchema = z.object({
   id: z.string().uuid(),
   companion_key: z.string(),
@@ -102,6 +127,31 @@ export const messageListResponseSchema = z.object({
   next_before: z.string().nullable(),
 });
 
+export const conversationSearchItemSchema = z.object({
+  id: z.string().uuid(),
+  companion_key: z.string(),
+  title: z.string(),
+  created_at: z.string(),
+  updated_at: z.string(),
+  last_message_at: z.string(),
+  title_match: z.boolean(),
+  /** Excerpt around the newest matching message, or null when only the title matched. */
+  match: z
+    .object({
+      message_id: z.string().uuid(),
+      role: z.enum(['user', 'assistant']),
+      snippet: z.string(),
+      created_at: z.string(),
+    })
+    .nullable(),
+});
+
+export const conversationSearchResponseSchema = z.object({
+  /** One entry per conversation, most recently active first (the sidebar's order). */
+  items: z.array(conversationSearchItemSchema),
+  next_cursor: z.string().nullable(),
+});
+
 export const errorResponseSchema = z.object({
   statusCode: z.number(),
   error: z.string(),
@@ -116,7 +166,10 @@ export type CreateConversationInput = z.infer<typeof createConversationSchema>;
 export type RenameConversationInput = z.infer<typeof renameConversationSchema>;
 export type ListConversationsQuery = z.infer<typeof listConversationsQuerySchema>;
 export type ListMessagesQuery = z.infer<typeof listMessagesQuerySchema>;
-export type ConversationSummary = z.infer<typeof conversationSummarySchema>;
+export type SearchConversationsInput = z.infer<typeof searchConversationsSchema>;
+export type ConversationSearchItem = z.infer<typeof conversationSearchItemSchema>;
+export type ConversationSearchResponse = z.infer<typeof conversationSearchResponseSchema>;
+export type ConversationSummary =z.infer<typeof conversationSummarySchema>;
 export type ConversationMessage = z.infer<typeof conversationMessageSchema>;
 export type ConversationListResponse = z.infer<typeof conversationListResponseSchema>;
 export type MessageListResponse = z.infer<typeof messageListResponseSchema>;

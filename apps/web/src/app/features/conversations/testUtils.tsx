@@ -14,6 +14,7 @@ export function testService(options: MockConversationServiceOptions & { seeded?:
   return createMockConversationService({
     createDelayMs: 0,
     replyDelayMs: 0,
+    searchDelayMs: 0,
     seed: seeded ? buildPreviewSeed() : undefined,
     ...rest,
   });
