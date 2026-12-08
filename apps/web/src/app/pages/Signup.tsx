@@ -47,6 +47,7 @@ import {
 } from "../components/ui/form";
 import { cn } from "@/lib/utils";
 import { PublicNav } from "../components/PublicNav";
+import "./auth-scene.css";
 import { SolaceDateOfBirthPicker } from "@/app/solace";
 import { isEligibleAccountDob, MIN_ACCOUNT_AGE_YEARS } from "@/lib/profileAge";
 
@@ -301,7 +302,8 @@ const PasswordField = forwardRef<HTMLInputElement, PasswordFieldProps>(
           type="button"
           onClick={onToggle}
           // UI-004: a 44x40 hit area filling the input's reserved right padding (pr-11); the 18px icon stays 23px from the edge.
-          className="absolute inset-y-0 right-0 z-[1] flex w-11 items-center justify-center rounded-r-xl pr-0.5 text-violet-200/50 transition-colors hover:text-violet-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-violet-200 [html[data-theme=light]_&]:focus-visible:outline-violet-700"
+          // The field stays dark in every appearance (auth-scene.css), so one light outline colour fits both.
+          className="absolute inset-y-0 right-0 z-[1] flex w-11 items-center justify-center rounded-r-xl pr-0.5 text-violet-200/50 transition-colors hover:text-violet-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-violet-200"
           aria-label={show ? "Hide password" : "Show password"}
         >
           {show ? <EyeOff size={18} /> : <Eye size={18} />}
@@ -571,7 +573,8 @@ export function Signup() {
   const trialGlassInput = cn(glassInput, "pl-3");
 
   return (
-    <div className="solace-login-page relative flex min-h-screen flex-col overflow-x-hidden bg-[#050612] text-[#f4f4f8]">
+    // The id scopes auth-scene.css (shared with Login), which keeps this dark photographic scene readable under saved Light Appearance.
+    <div id="solace-auth-scene" className="solace-login-page relative flex min-h-screen flex-col overflow-x-hidden bg-[#050612] text-[#f4f4f8]">
       <SignupSceneBackdrop />
       <PublicNav variant="cinematic" />
 

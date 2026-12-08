@@ -1,0 +1,30 @@
+/*
+ * Login and Signup keep their dark photographic scene in every saved appearance.
+ *
+ * Each page's photo backdrop is a fixed dark layer, but the global light rules
+ * (styles/solace-light-system.css "Auth shells" and the `[class*="text-white"]`, `bg-white/`,
+ * `border-white/` and input remaps) repaint the copy, buttons and inputs for a pale page. That left
+ * navy text and white inputs on the dark photo after a member saved Light Appearance and logged out.
+ *
+ * `revert-layer` drops those unlayered overrides inside the page root only, so each element falls
+ * back to its own Tailwind classes (the layered dark design). The id outranks the global selectors'
+ * specificity. Backgrounds are reverted only where the global rules repaint them: the photo scrim
+ * (inline style) and the star layer (unlayered CSS) must keep theirs. Theme tokens and the saved
+ * preference are untouched. Content portalled out of the root (popovers, toasts) is not covered.
+ *
+ * Only one auth page renders at a time, so the pages share one id: `solace-auth-scene`.
+ */
+html[data-theme="light"] #solace-auth-scene,
+html[data-theme="light"] #solace-auth-scene *,
+html[data-ezri-theme="light"] #solace-auth-scene,
+html[data-ezri-theme="light"] #solace-auth-scene * {
+  color: revert-layer !important;
+  border-color: revert-layer !important;
+}
+
+html[data-theme="light"] #solace-auth-scene,
+html[data-theme="light"] #solace-auth-scene :is([class*="bg-white/"], input, textarea, select),
+html[data-ezri-theme="light"] #solace-auth-scene,
+html[data-ezri-theme="light"] #solace-auth-scene :is([class*="bg-white/"], input, textarea, select) {
+  background: revert-layer !important;
+}

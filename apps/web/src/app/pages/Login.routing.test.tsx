@@ -59,7 +59,19 @@ vi.mock('@/lib/supabase', () => ({
   },
 }));
 
+const toastError = vi.fn();
+vi.mock('sonner', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('sonner')>();
+  return { ...actual, toast: Object.assign(actual.toast, { error: (...a: unknown[]) => toastError(...a) }) };
+});
+
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { Login } from './Login';
+
+// Vitest skips CSS processing (`?raw` of a .css file is empty), so read the stylesheet from disk
+// (vitest runs from apps/web; import.meta.url is not a file URL under jsdom).
+const authSceneCss = readFileSync(path.resolve(process.cwd(), 'src/app/pages/auth-scene.css'), 'utf8');
 
 const TRIAL = { signup_type: 'trial', subscription_plan: 'trial', onboarding_completed: false };
 const LEGACY_TRIAL = { signup_type: null, subscription_plan: 'trial', onboarding_completed: false };
@@ -232,10 +244,10 @@ describe('Login password visibility toggle (UI-004)', () => {
     expect(classes).toEqual(expect.arrayContaining(['absolute', 'inset-y-0', 'right-0', 'w-11', 'pr-0.5']));
     expect(input.className.split(/\s+/)).toContain('pr-11');
     expect(classes).not.toContain('top-1/2');
-    // Keyboard focus is an outline (theme-aware), and the toggle stays in the tab order.
-    expect(classes).toEqual(
-      expect.arrayContaining(['focus-visible:outline-2', 'focus-visible:outline-violet-200', '[html[data-theme=light]_&]:focus-visible:outline-violet-700']),
-    );
+    // Keyboard focus is an outline, and the toggle stays in the tab order. The field stays dark in
+    // every saved appearance (auth-scene.css), so the light outline colour fits both.
+    expect(classes).toEqual(expect.arrayContaining(['focus-visible:outline-2', 'focus-visible:outline-violet-200']));
+    expect(classes.filter((c) => c.startsWith('[html[data-theme=light]'))).toEqual([]);
     expect(toggle).toHaveAttribute('type', 'button');
     expect(toggle.tabIndex).toBe(0);
 
@@ -248,6 +260,81 @@ describe('Login password visibility toggle (UI-004)', () => {
     await user.click(toggle);
     expect(input).toHaveAttribute('type', 'password');
     expect(toggle).toHaveAccessibleName('Show password');
+    expect(signInWithPassword).not.toHaveBeenCalled();
+  });
+});
+
+describe('Login keeps its dark photographic scene under saved Light Appearance', () => {
+  it('scopes a page-local revert of the global light overrides to the Login root', () => {
+    const { container } = renderLogin();
+    const root = container.querySelector('#solace-auth-scene');
+    expect(root).not.toBeNull();
+    expect(root).toHaveClass('solace-login-page');
+
+    const css = authSceneCss.replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const theme of ['html[data-theme="light"]', 'html[data-ezri-theme="light"]']) {
+      expect(css).toContain(`${theme} #solace-auth-scene *`);
+    }
+    expect(css).toMatch(/color: revert-layer !important;/);
+    expect(css).toMatch(/border-color: revert-layer !important;/);
+    // Backgrounds revert only where the global rules repaint them; the photo scrim (inline style)
+    // and star layer keep theirs.
+    const bgRule = css.slice(css.indexOf(':is('));
+    expect(bgRule).toContain(':is([class*="bg-white/"], input, textarea, select)');
+    expect(bgRule).toContain('background: revert-layer !important;');
+    expect(css.match(/background: revert-layer/g)).toHaveLength(1);
+    // Nothing global: every selector is scoped to the Login root.
+    const selectors = css.split('{').slice(0, -1).map((block) => block.split('}').pop() as string);
+    for (const list of selectors) for (const sel of list.split(/,(?![^(]*\))/)) expect(sel).toContain('#solace-auth-scene');
+  });
+});
+
+describe('Login form behaviour (mocked auth)', () => {
+  it('keeps keyboard order through the form and its links', async () => {
+    const user = userEvent.setup();
+    renderLogin();
+    await user.click(screen.getByPlaceholderText('you@example.com'));
+    const order: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      await user.tab();
+      const a = document.activeElement as HTMLElement;
+      order.push(a.getAttribute('aria-label') ?? a.getAttribute('href') ?? a.getAttribute('placeholder') ?? a.textContent?.trim() ?? '');
+    }
+    expect(order).toEqual(['/forgot-password', 'Enter your password', 'Show password', 'Log In', '/signup']);
+  });
+
+  it('shows validation messages without calling sign-in', async () => {
+    const user = userEvent.setup();
+    renderLogin();
+    await user.click(screen.getByRole('button', { name: /log in/i }));
+    expect(await screen.findByText('Invalid email address')).toBeInTheDocument();
+    expect(screen.getByText('Password is required')).toBeInTheDocument();
+    expect(signInWithPassword).not.toHaveBeenCalled();
+  });
+
+  it('shows a loading state while sign-in is pending, then reports the error', async () => {
+    let reject!: (e: Error) => void;
+    signInWithPassword.mockReturnValue(new Promise((_, r) => { reject = r; }));
+    renderLogin();
+    await submitCredentials();
+    const busy = await screen.findByRole('button', { name: /logging in/i });
+    expect(busy).toBeDisabled();
+    reject(new Error('Invalid login credentials'));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith('Invalid login credentials'));
+    expect(screen.getByRole('button', { name: /log in/i })).toBeEnabled();
+    expect(currentPath()).toBe('/login');
+  });
+
+  it('presents Google sign-in and the Sign up / Forgot links', async () => {
+    const user = userEvent.setup();
+    renderLogin();
+    const google = screen.getByRole('button', { name: /continue with google/i });
+    expect(google).toHaveAttribute('type', 'button');
+    expect(screen.getByRole('link', { name: 'Forgot?' })).toHaveAttribute('href', '/forgot-password');
+    const signup = screen.getByRole('link', { name: 'Sign up' });
+    expect(signup).toHaveAttribute('href', '/signup');
+    await user.click(signup);
+    expect(currentPath()).toBe('/signup');
     expect(signInWithPassword).not.toHaveBeenCalled();
   });
 });

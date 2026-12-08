@@ -43,6 +43,7 @@ import {
 import { cn } from "@/lib/utils";
 import { BrandLogo } from "../components/BrandLogo";
 import { PublicNav } from "../components/PublicNav";
+import "./auth-scene.css";
 
 const loginSchema = z.object({
   email: z.string().email("Invalid email address"),
@@ -401,7 +402,8 @@ function LoginAuthPanel({
                         <button
                         type="button"
                         // UI-004: a 44x40 hit area filling the input's reserved right padding (pr-11); the 18px icon stays 23px from the edge.
-                        className="absolute inset-y-0 right-0 z-[1] flex w-11 items-center justify-center rounded-r-xl pr-0.5 text-violet-200/50 transition-colors hover:text-violet-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-violet-200 [html[data-theme=light]_&]:focus-visible:outline-violet-700"
+                        // The field stays dark in every appearance (auth-scene.css), so one light outline colour fits both.
+                        className="absolute inset-y-0 right-0 z-[1] flex w-11 items-center justify-center rounded-r-xl pr-0.5 text-violet-200/50 transition-colors hover:text-violet-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-violet-200"
                         onClick={() => setShowPassword((v) => !v)}
                         aria-label={showPassword ? "Hide password" : "Show password"}
                         >
@@ -1030,7 +1032,8 @@ export function Login() {
     "h-10 w-full rounded-xl border border-white/12 bg-white/[0.045] pl-9 pr-3 text-[13px] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] outline-none transition-[box-shadow,border-color] placeholder:text-violet-200/35 focus:border-[#E91E63]/45 focus:ring-2 focus:ring-[#E91E63]/28 sm:pl-10 sm:text-[14px]";
 
   return (
-    <div className="solace-login-page relative flex min-h-screen flex-col overflow-x-hidden bg-[#050612] text-[#f4f4f8] lg:h-dvh lg:max-h-dvh lg:overflow-hidden">
+    // The id scopes auth-scene.css (shared with Signup), which keeps this dark photographic scene readable under saved Light Appearance.
+    <div id="solace-auth-scene" className="solace-login-page relative flex min-h-screen flex-col overflow-x-hidden bg-[#050612] text-[#f4f4f8] lg:h-dvh lg:max-h-dvh lg:overflow-hidden">
       <LoginSceneBackdrop />
 
       <PublicNav variant="cinematic" />

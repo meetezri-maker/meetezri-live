@@ -1,4 +1,6 @@
 import React from 'react';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
@@ -505,6 +507,8 @@ describe('Signup password visibility toggles (UI-004)', () => {
         expect.arrayContaining(['absolute', 'inset-y-0', 'right-0', 'w-11', 'pr-0.5', 'focus-visible:outline-2', 'focus-visible:outline-violet-200']),
       );
       expect(classes).not.toContain('top-1/2');
+      // The field stays dark in every saved appearance (auth-scene.css), so the light outline fits both.
+      expect(classes.filter((c) => c.startsWith('[html[data-theme=light]'))).toEqual([]);
       expect(toggle).toHaveAttribute('type', 'button');
     }
     expect(password.className.split(/\s+/)).toContain('pr-11');
@@ -518,5 +522,22 @@ describe('Signup password visibility toggles (UI-004)', () => {
     await user.click(toggles[0]);
     expect(password).toHaveAttribute('type', 'password');
     expect(signUp).not.toHaveBeenCalled();
+  });
+});
+
+describe('Signup keeps its dark photographic scene under saved Light Appearance', () => {
+  it('renders inside the auth-scene root that the shared stylesheet scopes to', () => {
+    const { container } = renderSignup();
+    const root = container.querySelector('#solace-auth-scene');
+    expect(root).not.toBeNull();
+    expect(root).toHaveClass('solace-login-page');
+    // The form fields and the Google button sit inside the scoped root.
+    expect(root).toContainElement(screen.getByPlaceholderText('you@example.com'));
+    expect(root).toContainElement(screen.getByRole('button', { name: /google/i }));
+
+    const css = readFileSync(path.resolve(process.cwd(), 'src/app/pages/auth-scene.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const selectors = css.split('{').slice(0, -1).map((block) => block.split('}').pop() as string);
+    expect(selectors.length).toBeGreaterThan(0);
+    for (const list of selectors) for (const sel of list.split(/,(?![^(]*\))/)) expect(sel).toContain('#solace-auth-scene');
   });
 });
