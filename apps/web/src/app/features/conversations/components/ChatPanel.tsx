@@ -29,6 +29,8 @@ interface ChatPanelProps {
    */
   variant?: "page" | "compact";
   headerActions?: ReactNode;
+  /** Compact only: rendered before the companion avatar (quick chat "Back to chats"). */
+  headerLeading?: ReactNode;
   /** Focus the composer on mount (quick chat opening). */
   autoFocusComposer?: boolean;
   className?: string;
@@ -55,6 +57,7 @@ export function ChatPanel({
   getSignal,
   variant = "page",
   headerActions,
+  headerLeading,
   autoFocusComposer = false,
   className,
 }: ChatPanelProps) {
@@ -131,6 +134,7 @@ export function ChatPanel({
           </button>
         ) : null}
         {!compact && listToggle ? <ListToggleButton toggle={listToggle} className="-ml-1 text-white/80" /> : null}
+        {compact ? headerLeading : null}
         <CompanionAvatar
           companion={companion}
           sizeClassName={

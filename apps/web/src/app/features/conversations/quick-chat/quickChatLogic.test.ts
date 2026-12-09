@@ -112,3 +112,38 @@ describe("quickChatReducer", () => {
     expect(quickChatReducer(INITIAL_QUICK_CHAT_STATE, { type: "RESUME" })).toEqual(INITIAL_QUICK_CHAT_STATE);
   });
 });
+
+describe("quickChatReducer: recent-chats launcher", () => {
+  const run = (...actions: QuickChatAction[]) =>
+    actions.reduce<QuickChatState>(quickChatReducer, INITIAL_QUICK_CHAT_STATE);
+
+  it("opens the launcher, and from it the selector or an existing conversation", () => {
+    expect(run({ type: "OPEN_LAUNCHER" })).toEqual({ mode: "picking", conversationId: null });
+    expect(run({ type: "OPEN_LAUNCHER" }, { type: "OPEN_SELECTOR" }).mode).toBe("selecting");
+    expect(run({ type: "OPEN_LAUNCHER" }, { type: "SELECT_CONVERSATION", conversationId: "c9" })).toEqual({
+      mode: "open",
+      conversationId: "c9",
+    });
+  });
+
+  it("selecting replaces the minimized thread; dismissing returns to it", () => {
+    const minimized = run({ type: "CREATED", conversationId: "c1" }, { type: "MINIMIZE" });
+    const picking = quickChatReducer(minimized, { type: "OPEN_LAUNCHER" });
+    expect(picking).toEqual({ mode: "picking", conversationId: "c1" });
+    expect(quickChatReducer(picking, { type: "MINIMIZE" })).toEqual(minimized);
+    expect(quickChatReducer(picking, { type: "SUSPEND" })).toEqual(minimized);
+    expect(quickChatReducer(picking, { type: "SELECT_CONVERSATION", conversationId: "c2" })).toEqual({
+      mode: "open",
+      conversationId: "c2",
+    });
+    expect(quickChatReducer(picking, { type: "CLOSE" })).toEqual(INITIAL_QUICK_CHAT_STATE);
+  });
+
+  it("forgetting a deleted thread keeps the launcher or selector open", () => {
+    const picking = run({ type: "CREATED", conversationId: "c1" }, { type: "MINIMIZE" }, { type: "OPEN_LAUNCHER" });
+    expect(quickChatReducer(picking, { type: "FORGET" })).toEqual({ mode: "picking", conversationId: null });
+    const selecting = quickChatReducer(picking, { type: "OPEN_SELECTOR" });
+    expect(quickChatReducer(selecting, { type: "FORGET" })).toEqual({ mode: "selecting", conversationId: null });
+    expect(quickChatReducer(run({ type: "CREATED", conversationId: "c1" }), { type: "FORGET" })).toEqual(INITIAL_QUICK_CHAT_STATE);
+  });
+});

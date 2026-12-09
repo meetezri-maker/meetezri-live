@@ -76,11 +76,14 @@ function renderShell(path = "/app/journal", service = testService({ seeded: fals
   return { ...result, service, rerenderShell: () => result.rerender(ui) };
 }
 
-const launcher = () => screen.queryByRole("button", { name: /^Start a (new )?conversation$/ });
+const launcher = () => screen.queryByRole("button", { name: "Open quick chat" });
 const location = () => screen.getByTestId("location").textContent;
 
 async function startWith(user: ReturnType<typeof userEvent.setup>, name: string) {
   await user.click(launcher()!);
+  // With saved conversations the launcher lists them first; "New Conversation" opens the selector.
+  const recent = screen.queryByRole("dialog", { name: "Quick chat" });
+  if (recent) await user.click(within(recent).getByRole("button", { name: "New Conversation" }));
   const dialog = await screen.findByRole("dialog", { name: "Start a Conversation" });
   await user.click(within(dialog).getByRole("button", { name }));
   await user.click(within(dialog).getByRole("button", { name: new RegExp(`start chat with ${name}`, "i") }));
@@ -191,7 +194,7 @@ describe("Quick chat flow (desktop panel)", () => {
     await user.click(within(panel).getByRole("button", { name: "Close chat" }));
     expect(screen.queryByRole("dialog", { name: "Quick chat with Sasha" })).toBeNull();
     expect(screen.queryByRole("button", { name: /Resume chat/ })).toBeNull();
-    expect(launcher()).toHaveAccessibleName("Start a conversation");
+    expect(launcher()).toBeInTheDocument();
     expect(service.getSnapshot().conversations.map((c) => c.companionKey)).toEqual(["Sasha"]);
   });
 
@@ -200,7 +203,7 @@ describe("Quick chat flow (desktop panel)", () => {
     const { service } = renderShell();
     let panel = await startWith(user, "Tessa");
     await user.click(within(panel).getByRole("button", { name: "Minimize chat" }));
-    expect(launcher()).toHaveAccessibleName("Start a new conversation");
+    expect(launcher()).toBeInTheDocument();
 
     panel = await startWith(user, "Frankie");
     expect(within(panel).getByText(/Hi, I’m Frankie\./)).toBeInTheDocument();
@@ -261,7 +264,7 @@ describe("Quick chat after rename / delete", () => {
     await act(() => service.deleteConversation(id));
 
     await waitFor(() => expect(screen.queryByRole("button", { name: /Resume chat/ })).toBeNull());
-    expect(launcher()).toHaveAccessibleName("Start a conversation");
+    expect(launcher()).toBeInTheDocument();
   });
 
   it("deleting the open thread mid-reply closes the window and the reply never returns", async () => {
@@ -280,7 +283,7 @@ describe("Quick chat after rename / delete", () => {
     expect(service.getSnapshot().conversations).toEqual([]);
     expect(service.getSnapshot().messagesById[id]).toBeUndefined();
     expect(screen.queryByText(MOCK_REPLY_TEXT)).toBeNull();
-    expect(launcher()).toHaveAccessibleName("Start a conversation");
+    expect(launcher()).toBeInTheDocument();
   });
 
   it("deleting a different conversation leaves the quick-chat thread alone", async () => {

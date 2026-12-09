@@ -1,5 +1,5 @@
 import { forwardRef } from "react";
-import { Plus, X } from "lucide-react";
+import { MessageSquareMore, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CompanionAvatar } from "../components/CompanionAvatar";
 import type { ConversationCompanion } from "../types";
@@ -7,21 +7,23 @@ import type { ConversationCompanion } from "../types";
 interface QuickChatLauncherProps {
   /** Compact-mode bottom nav is shorter, so the mobile offset follows it. */
   compactNav: boolean;
-  selectorOpen: boolean;
-  onStartNew: () => void;
+  /** The recent-chats launcher or the companion selector is open. */
+  expanded: boolean;
+  onOpen: () => void;
   /** Present while a quick-chat thread is minimized. */
   resume?: { companion: ConversationCompanion; typing: boolean; onResume: () => void; onClose: () => void };
 }
 
 /**
- * Floating "+" (and, while a quick chat is minimized, its resume chip).
+ * Floating chat-bubble launcher (and, while a quick chat is minimized, its resume chip). It opens
+ * the recent-chats launcher, or the companion selector when the member has no conversations yet.
  *
  * Desktop: bottom-right. Mobile: right side, above the bottom navigation — offset from
  * `--solace-mobile-nav-h` when the shell defines it, otherwise from the bar's measured standard /
  * compact heights (87.5px / 75.5px plus the bottom safe area).
  */
 export const QuickChatLauncher = forwardRef<HTMLButtonElement, QuickChatLauncherProps>(function QuickChatLauncher(
-  { compactNav, selectorOpen, onStartNew, resume },
+  { compactNav, expanded, onOpen, resume },
   ref
 ) {
   return (
@@ -71,10 +73,11 @@ export const QuickChatLauncher = forwardRef<HTMLButtonElement, QuickChatLauncher
       <button
         ref={ref}
         type="button"
-        onClick={onStartNew}
-        aria-label={resume ? "Start a new conversation" : "Start a conversation"}
+        onClick={onOpen}
+        aria-label="Open quick chat"
+        title="Quick chat"
         aria-haspopup="dialog"
-        aria-expanded={selectorOpen}
+        aria-expanded={expanded}
         className={cn(
           "pointer-events-auto flex h-14 w-14 items-center justify-center rounded-full text-white",
           "bg-gradient-to-br from-violet-500 via-fuchsia-500 to-violet-600 ring-2 ring-white/40",
@@ -83,7 +86,7 @@ export const QuickChatLauncher = forwardRef<HTMLButtonElement, QuickChatLauncher
           "focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-fuchsia-200"
         )}
       >
-        <Plus className="h-7 w-7" aria-hidden />
+        <MessageSquareMore className="h-7 w-7" aria-hidden />
       </button>
     </div>
   );

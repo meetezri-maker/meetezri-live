@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { Maximize2, Minus, X } from "lucide-react";
+import { ArrowLeft, Maximize2, Minus, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface QuickChatWindowProps {
@@ -9,6 +9,8 @@ interface QuickChatWindowProps {
   onMinimize: () => void;
   /** Return focus here when the window hides. */
   onRestoreFocus: () => void;
+  /** Size to the content (recent-chats launcher) instead of the full chat height; same cap. */
+  fit?: boolean;
   children: ReactNode;
 }
 
@@ -21,7 +23,7 @@ interface QuickChatWindowProps {
  *   Escape / backdrop-tap minimize. It stacks above the bottom navigation (z-50) and below the
  *   navigation drawer and app dialogs (z-[60]).
  */
-export function QuickChatWindow({ isDesktop, label, onMinimize, onRestoreFocus, children }: QuickChatWindowProps) {
+export function QuickChatWindow({ isDesktop, label, onMinimize, onRestoreFocus, fit = false, children }: QuickChatWindowProps) {
   if (isDesktop) {
     return (
       <section
@@ -34,7 +36,10 @@ export function QuickChatWindow({ isDesktop, label, onMinimize, onRestoreFocus, 
             onMinimize();
           }
         }}
-        className="fixed bottom-6 right-6 z-[45] flex h-[min(40rem,calc(100dvh-7.5rem))] w-[min(24rem,calc(100vw-3rem))] flex-col motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-4"
+        className={cn(
+          "fixed bottom-6 right-6 z-[45] flex w-[min(24rem,calc(100vw-3rem))] flex-col motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-4",
+          fit ? "max-h-[min(40rem,calc(100dvh-7.5rem))]" : "h-[min(40rem,calc(100dvh-7.5rem))]"
+        )}
       >
         {children}
       </section>
@@ -54,8 +59,10 @@ export function QuickChatWindow({ isDesktop, label, onMinimize, onRestoreFocus, 
           }}
           className={cn(
             // Portaled outside `.solace-app`, so the theme scope is re-applied here.
-            "solace-app fixed inset-x-0 bottom-0 z-[56] flex h-[min(88dvh,46rem)] flex-col outline-none",
-            "max-lg:[@media(max-height:480px)]:h-[100dvh]",
+            "solace-app fixed inset-x-0 bottom-0 z-[56] flex flex-col outline-none",
+            fit
+              ? "max-h-[min(88dvh,46rem)] max-lg:[@media(max-height:480px)]:max-h-[100dvh]"
+              : "h-[min(88dvh,46rem)] max-lg:[@media(max-height:480px)]:h-[100dvh]",
             "motion-safe:animate-in motion-safe:slide-in-from-bottom-10"
           )}
         >
@@ -73,6 +80,21 @@ export function QuickChatWindow({ isDesktop, label, onMinimize, onRestoreFocus, 
 
 const actionButton =
   "rounded-full p-1.5 text-white/80 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fuchsia-300/70 [html[data-ezri-theme=light]_&]:text-[color:var(--solace-muted)] [html[data-ezri-theme=light]_&]:hover:bg-violet-50";
+
+/** "Back to chats": returns to the recent-chats launcher; first item in the compact thread header. */
+export function QuickChatBackButton({ onBack }: { onBack: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onBack}
+      aria-label="Back to chats"
+      title="Back to chats"
+      className={cn(actionButton, "-ml-1.5 shrink-0")}
+    >
+      <ArrowLeft className="h-4 w-4" aria-hidden />
+    </button>
+  );
+}
 
 /** Minimize / Expand / Close, rendered in the compact ChatPanel header. */
 export function QuickChatActions({
