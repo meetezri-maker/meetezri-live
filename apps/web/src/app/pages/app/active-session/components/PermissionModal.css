@@ -1,0 +1,42 @@
+/*
+ * Camera & Microphone Access modal: scrollbar of the internally scrolling panel (UI-140 follow-up).
+ * Scoped to this panel only. Colours are the Solace accent scrollbar tokens set on <html> by the appearance
+ * settings (fallbacks = the default purple accent, #a78bfa). Platforms with overlay scrollbars (iOS, macOS
+ * "when scrolling") keep their native behaviour.
+ */
+
+/* Blink / WebKit: a 6px rounded thumb on a transparent track. Chrome 121+ ignores these pseudo-elements while
+   `scrollbar-width` / `scrollbar-color` apply (both inherit), so they are reset to `auto` here. */
+@supports selector(::-webkit-scrollbar) {
+  .solace-permission-scroll {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+  .solace-permission-scroll::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  .solace-permission-scroll::-webkit-scrollbar-track {
+    background: transparent;
+    /* Keeps the thumb clear of the panel's 24px corner radius. */
+    margin-block: 20px;
+  }
+  .solace-permission-scroll::-webkit-scrollbar-thumb {
+    background-color: var(--solace-scrollbar-thumb, rgba(167, 139, 250, 0.45));
+    border-radius: 999px;
+  }
+  .solace-permission-scroll::-webkit-scrollbar-thumb:hover {
+    background-color: var(--solace-scrollbar-thumb-hover, rgba(167, 139, 250, 0.65));
+  }
+  .solace-permission-scroll::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+}
+
+/* Firefox and other engines without the pseudo-elements: the standard thin scrollbar in the same colours. */
+@supports not selector(::-webkit-scrollbar) {
+  .solace-permission-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: var(--solace-scrollbar-thumb, rgba(167, 139, 250, 0.45)) transparent;
+  }
+}

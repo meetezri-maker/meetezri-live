@@ -23,6 +23,7 @@ import {
   modalSubtitle,
   modalTitle,
 } from "@/lib/modalTheme";
+import "./PermissionModal.css";
 
 export interface PermissionModalProps {
   open: boolean;
@@ -123,7 +124,13 @@ function PermissionModalComponent({
             initial={{ scale: 0.9, opacity: 0, y: 20 }}
             animate={{ scale: 1, opacity: 1, y: 0 }}
             exit={{ scale: 0.9, opacity: 0, y: 20 }}
-            className={cn(modalPanel, "max-w-lg p-8")}
+            // Capped to the overlay's padded height and scrolls inside, so short and landscape viewports never
+            // clip the icon, the actions or the closing note (the overlay centres the panel). Its thin
+            // accent scrollbar is scoped by solace-permission-scroll (PermissionModal.css).
+            className={cn(
+              modalPanel,
+              "solace-permission-scroll max-h-full max-w-lg overflow-auto overflow-x-hidden overscroll-contain p-8"
+            )}
             role="dialog"
             aria-modal="true"
             aria-labelledby="permission-modal-title"
