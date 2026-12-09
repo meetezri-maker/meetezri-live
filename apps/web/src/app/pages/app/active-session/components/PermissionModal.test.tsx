@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -139,5 +139,147 @@ describe("PermissionModal", () => {
     expect(css).toMatch(/scrollbar-color:\s*auto/);
     // Other engines: the standard thin scrollbar in the same colours.
     expect(css).toMatch(/@supports not selector\(::-webkit-scrollbar\)\s*\{[\s\S]*scrollbar-width:\s*thin/);
+  });
+});
+
+/** Batch 18: focus containment, visible focus and the (deliberately unbound) Escape key. */
+describe("PermissionModal keyboard accessibility", () => {
+  // motion's keyboard press handling (Enter on a motion.button) constructs PointerEvent, which jsdom lacks.
+  const hadPointerEvent = "PointerEvent" in globalThis;
+  beforeAll(() => {
+    if (!hadPointerEvent) {
+      (globalThis as unknown as { PointerEvent: typeof MouseEvent }).PointerEvent = MouseEvent;
+    }
+  });
+  afterAll(() => {
+    if (!hadPointerEvent) delete (globalThis as { PointerEvent?: unknown }).PointerEvent;
+  });
+
+  // Session controls behind the modal, plus the element that had focus before it opened.
+  function Page({ pending = false, onCancel = vi.fn(), onAllowAccess = vi.fn() }) {
+    const [open, setOpen] = useState(false);
+    return (
+      <>
+        <button type="button" onClick={() => setOpen(true)}>
+          open permissions
+        </button>
+        <button type="button">End session</button>
+        <PermissionModal
+          {...base}
+          open={open}
+          pendingMediaEntry={pending}
+          onCancel={() => {
+            onCancel();
+            setOpen(false);
+          }}
+          onAllowAccess={onAllowAccess}
+        />
+      </>
+    );
+  }
+
+  async function openFromKeyboard() {
+    const user = userEvent.setup();
+    const utils = render(<Page />);
+    const opener = screen.getByRole("button", { name: "open permissions" });
+    opener.focus();
+    await user.keyboard("{Enter}");
+    const dialog = await screen.findByRole("dialog");
+    return { user, dialog, opener, ...utils };
+  }
+
+  it("moves focus to the dialog itself on open, without pre-selecting an action", async () => {
+    const { dialog } = await openFromKeyboard();
+    expect(dialog).toHaveFocus();
+    expect(dialog).toHaveAttribute("tabindex", "-1");
+  });
+
+  it("wraps Tab and Shift+Tab between Cancel and Allow Access and never reaches the page behind", async () => {
+    const { user } = await openFromKeyboard();
+    const cancel = screen.getByRole("button", { name: /cancel/i });
+    const allow = screen.getByRole("button", { name: /allow access/i });
+    const behind = screen.getByRole("button", { name: "End session" });
+    const seen: Element[] = [];
+    for (let i = 0; i < 6; i++) {
+      await user.tab();
+      seen.push(document.activeElement!);
+    }
+    expect(seen).toEqual([cancel, allow, cancel, allow, cancel, allow]);
+    seen.length = 0;
+    for (let i = 0; i < 6; i++) {
+      await user.tab({ shift: true });
+      seen.push(document.activeElement!);
+    }
+    expect(seen).toEqual([cancel, allow, cancel, allow, cancel, allow]);
+    expect(seen).not.toContain(behind);
+  });
+
+  it("pulls a stray Tab from the page back into the dialog", async () => {
+    const { user } = await openFromKeyboard();
+    screen.getByRole("button", { name: "End session" }).focus();
+    await user.tab();
+    expect(screen.getByRole("button", { name: /cancel/i })).toHaveFocus();
+  });
+
+  it("returns focus to the opener after closing with Cancel", async () => {
+    const { user, opener } = await openFromKeyboard();
+    await user.tab();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(opener).toHaveFocus();
+  });
+
+  it("does not bind Escape: no cancel, no permission request, the dialog stays", async () => {
+    const user = userEvent.setup();
+    const onCancel = vi.fn();
+    const onAllowAccess = vi.fn();
+    render(<Page onCancel={onCancel} onAllowAccess={onAllowAccess} />);
+    await user.click(screen.getByRole("button", { name: "open permissions" }));
+    await screen.findByRole("dialog");
+    await user.keyboard("{Escape}");
+    await user.tab();
+    await user.keyboard("{Escape}");
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(onAllowAccess).not.toHaveBeenCalled();
+    expect(getUserMedia).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("keeps focus in the dialog when Allow Access becomes disabled during setup", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<PermissionModal {...base} />);
+    const dialog = screen.getByRole("dialog");
+    await user.tab();
+    await user.tab();
+    const allow = screen.getByRole("button", { name: /allow access/i });
+    expect(allow).toHaveFocus();
+    allow.blur(); // browsers drop focus from a button that becomes disabled
+    rerender(<PermissionModal {...base} pendingMediaEntry />);
+    expect(dialog).toHaveFocus();
+    // Only Cancel is focusable now (the disabled button keeps motion's tabindex="0" but is skipped).
+    await user.tab();
+    expect(screen.getByRole("button", { name: /cancel/i })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("button", { name: /cancel/i })).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(screen.getByRole("button", { name: /cancel/i })).toHaveFocus();
+  });
+
+  it("gives both actions a 2px offset focus ring in each theme, and the panel none", () => {
+    render(<PermissionModal {...base} />);
+    for (const name of [/cancel/i, /allow access/i]) {
+      const b = screen.getByRole("button", { name });
+      for (const c of [
+        "focus-visible:outline-2",
+        "focus-visible:outline-offset-2",
+        "focus-visible:outline-solid",
+        "focus-visible:outline-[#c4b5fd]",
+        "[html[data-theme=light]_&]:focus-visible:outline-[#6d28d9]",
+        "[html[data-ezri-theme=light]_&]:focus-visible:outline-[#6d28d9]",
+      ]) {
+        expect(b).toHaveClass(c);
+      }
+    }
+    expect(screen.getByRole("dialog")).toHaveClass("focus:outline-none");
   });
 });

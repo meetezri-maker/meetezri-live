@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, useEffect, useRef } from "react";
 import {
   AlertCircle,
   Camera,
@@ -100,6 +100,77 @@ const permissionBrowserNote = cn(
   "[html[data-theme=light]_&]:text-[#1d4ed8]"
 );
 
+/** Keyboard focus ring for Cancel and Allow Access (the shared modal buttons have none of their own). */
+const permissionActionFocus = cn(
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-[#c4b5fd]",
+  "[html[data-ezri-theme=light]_&]:focus-visible:outline-[#6d28d9]",
+  "[html[data-theme=light]_&]:focus-visible:outline-[#6d28d9]"
+);
+
+const FOCUSABLE =
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/**
+ * Keeps keyboard focus inside the open panel: focus moves to the panel itself on open (so no action is pre-selected),
+ * Tab / Shift+Tab wrap between its controls, and focus returns to the previous element on close if it still exists.
+ * Only Tab is handled; Escape is deliberately not bound because Cancel leaves the page and ends the session.
+ */
+function usePermissionFocusTrap(open: boolean, pendingMediaEntry: boolean) {
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    panelRef.current?.focus({ preventScroll: true });
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      const panel = panelRef.current;
+      if (event.key !== "Tab" || event.defaultPrevented || !panel) return;
+      // motion adds tabindex="0" to its buttons, so a disabled one still matches [tabindex]; drop it explicitly.
+      const focusables = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+        (el) => !el.matches(":disabled")
+      );
+      const active = document.activeElement;
+      const inside = active instanceof Node && panel.contains(active);
+      if (focusables.length === 0) {
+        event.preventDefault();
+        panel.focus({ preventScroll: true });
+        return;
+      }
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (event.shiftKey) {
+        if (!inside || active === first || active === panel) {
+          event.preventDefault();
+          last.focus();
+        }
+      } else if (!inside || active === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown, true);
+      if (previous && previous !== document.body && previous.isConnected) {
+        previous.focus({ preventScroll: true });
+      }
+    };
+  }, [open]);
+
+  // Allow Access becomes disabled while setup finishes; if it had focus, keep focus on the panel.
+  useEffect(() => {
+    if (!open || !pendingMediaEntry) return;
+    const active = document.activeElement;
+    if (!active || active === document.body || (active instanceof HTMLButtonElement && active.disabled)) {
+      panelRef.current?.focus({ preventScroll: true });
+    }
+  }, [open, pendingMediaEntry]);
+
+  return panelRef;
+}
+
 function PermissionModalComponent({
   open,
   companionName,
@@ -110,6 +181,8 @@ function PermissionModalComponent({
   onCancel,
   onAllowAccess,
 }: PermissionModalProps) {
+  const panelRef = usePermissionFocusTrap(open, pendingMediaEntry);
+
   return (
     <AnimatePresence>
       {open && (
@@ -129,8 +202,12 @@ function PermissionModalComponent({
             // accent scrollbar is scoped by solace-permission-scroll (PermissionModal.css).
             className={cn(
               modalPanel,
-              "solace-permission-scroll max-h-full max-w-lg overflow-auto overflow-x-hidden overscroll-contain p-8"
+              "solace-permission-scroll max-h-full max-w-lg overflow-auto overflow-x-hidden overscroll-contain p-8",
+              // Focused on open as the dialog container (not a control), so it shows no ring of its own.
+              "focus:outline-none"
             )}
+            ref={panelRef}
+            tabIndex={-1}
             role="dialog"
             aria-modal="true"
             aria-labelledby="permission-modal-title"
@@ -240,7 +317,11 @@ function PermissionModalComponent({
                 whileHover={{ scale: 1.02 }}
                 whileTap={{ scale: 0.98 }}
                 onClick={onCancel}
-                className={cn(modalSecondaryButton, "flex flex-1 items-center justify-center gap-2 py-4")}
+                className={cn(
+                  modalSecondaryButton,
+                  "flex flex-1 items-center justify-center gap-2 py-4",
+                  permissionActionFocus
+                )}
               >
                 <X className="h-5 w-5" aria-hidden />
                 Cancel
@@ -254,7 +335,8 @@ function PermissionModalComponent({
                 disabled={pendingMediaEntry}
                 className={cn(
                   modalPrimaryButton,
-                  "flex flex-1 items-center justify-center gap-2 py-4 disabled:cursor-wait disabled:opacity-80"
+                  "flex flex-1 items-center justify-center gap-2 py-4 disabled:cursor-wait disabled:opacity-80",
+                  permissionActionFocus
                 )}
               >
                 {pendingMediaEntry ? (
