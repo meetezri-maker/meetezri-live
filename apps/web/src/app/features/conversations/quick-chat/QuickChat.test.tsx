@@ -320,3 +320,144 @@ describe("Quick chat on mobile (bottom sheet)", () => {
     expect(stack).toHaveClass("lg:bottom-6", "lg:right-6", "z-40");
   });
 });
+
+describe("Quick chat composer: attachment button and emoji picker", () => {
+  const picker = () => screen.queryByTestId("composer-emoji-picker");
+  const emojiButton = (panel: HTMLElement) => within(panel).getByRole("button", { name: /^(Add emoji|Close emoji picker)$/ });
+
+  describe("desktop panel", () => {
+    beforeEach(() => stubMatchMedia({ [DESKTOP_QUERY]: true }));
+
+    it("has no attachment (+) button", async () => {
+      const user = userEvent.setup();
+      renderShell();
+      const panel = await startWith(user, "Tessa");
+      expect(within(panel).queryByRole("button", { name: /attach/i })).toBeNull();
+      expect(screen.queryByRole("button", { name: /attach/i })).toBeNull();
+    });
+
+    it("toggles the picker from the emoji button", async () => {
+      const user = userEvent.setup();
+      renderShell();
+      const panel = await startWith(user, "Tessa");
+      await user.click(emojiButton(panel));
+      expect(picker()).toBeInTheDocument();
+      expect(within(picker()!).getAllByRole("button").length).toBeGreaterThan(20);
+      await user.click(emojiButton(panel));
+      await waitFor(() => expect(picker()).toBeNull());
+    });
+
+    it("inserts at the caret, keeps existing text and focus, supports several picks, and never sends", async () => {
+      const user = userEvent.setup();
+      const { service } = renderShell();
+      const panel = await startWith(user, "Tessa");
+      const sendSpy = vi.spyOn(service, "sendMessage");
+      const box = within(panel).getByRole("textbox", { name: "Message Tessa" }) as HTMLTextAreaElement;
+      await user.type(box, "Hello world");
+      box.setSelectionRange(5, 5); // caret after "Hello"
+
+      await user.click(emojiButton(panel));
+      await user.click(within(picker()!).getByRole("button", { name: "Insert grinning face" }));
+      expect(box.value).toBe("Hello😀 world");
+      expect(box).toHaveFocus();
+      expect(box.selectionStart).toBe("Hello😀".length);
+
+      await user.click(within(picker()!).getByRole("button", { name: "Insert purple heart" }));
+      expect(box.value).toBe("Hello😀💜 world");
+      expect(picker()).toBeInTheDocument(); // stays open for more picks
+
+      await user.keyboard("!");
+      expect(box.value).toBe("Hello😀💜! world"); // normal typing continues at the caret
+
+      // Replaces a selection rather than appending.
+      box.setSelectionRange(box.value.length - 5, box.value.length);
+      await user.click(within(picker()!).getByRole("button", { name: "Insert sparkles" }));
+      expect(box.value).toBe("Hello😀💜! ✨");
+      expect(sendSpy).not.toHaveBeenCalled();
+      expect(within(panel).queryByText(MOCK_REPLY_TEXT)).toBeNull();
+    });
+
+    it("Escape closes only the picker (the panel stays open) and outside click closes it", async () => {
+      const user = userEvent.setup();
+      renderShell();
+      const panel = await startWith(user, "Andre");
+      const box = within(panel).getByRole("textbox", { name: "Message Andre" });
+      await user.click(box);
+      await user.click(emojiButton(panel));
+      expect(picker()).toBeInTheDocument();
+
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(picker()).toBeNull());
+      expect(screen.getByRole("dialog", { name: "Quick chat with Andre" })).toBeInTheDocument();
+      expect(box).toHaveFocus();
+
+      await user.click(emojiButton(panel));
+      expect(picker()).toBeInTheDocument();
+      await user.click(within(panel).getByText(/Hi, I’m Andre\./));
+      await waitFor(() => expect(picker()).toBeNull());
+      expect(screen.getByRole("dialog", { name: "Quick chat with Andre" })).toBeInTheDocument();
+
+      // With the picker closed, Escape still minimizes as before.
+      await user.click(box);
+      await user.keyboard("{Escape}");
+      expect(screen.queryByRole("dialog", { name: "Quick chat with Andre" })).toBeNull();
+    });
+
+    it("opened from the keyboard, focus moves into the grid; arrows move and Enter inserts", async () => {
+      const user = userEvent.setup();
+      renderShell();
+      const panel = await startWith(user, "Tessa");
+      const box = within(panel).getByRole("textbox", { name: "Message Tessa" }) as HTMLTextAreaElement;
+      emojiButton(panel).focus();
+      await user.keyboard("{Enter}");
+      const first = await within(picker()!).findByRole("button", { name: "Insert grinning face" });
+      await waitFor(() => expect(first).toHaveFocus());
+      await user.keyboard("{ArrowRight}");
+      expect(within(picker()!).getByRole("button", { name: "Insert smiling face with smiling eyes" })).toHaveFocus();
+      await user.keyboard("{Enter}");
+      expect(box.value).toBe("😊");
+      expect(within(picker()!).getByRole("button", { name: "Insert smiling face with smiling eyes" })).toHaveFocus();
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(picker()).toBeNull());
+      expect(screen.getByRole("dialog", { name: "Quick chat with Tessa" })).toBeInTheDocument();
+    });
+
+    it("sends a message containing emoji with Enter", async () => {
+      const user = userEvent.setup();
+      renderShell();
+      const panel = await startWith(user, "Tessa");
+      const box = within(panel).getByRole("textbox", { name: "Message Tessa" }) as HTMLTextAreaElement;
+      await user.type(box, "Feeling better ");
+      await user.click(emojiButton(panel));
+      await user.click(within(picker()!).getByRole("button", { name: "Insert seedling" }));
+      await user.keyboard("{Escape}");
+      await user.keyboard("{Enter}");
+      expect(await within(panel).findByText("Feeling better 🌱")).toBeInTheDocument();
+      expect(await within(panel).findByText(MOCK_REPLY_TEXT, {}, SLOW)).toBeInTheDocument();
+      expect(box.value).toBe("");
+    });
+  });
+
+  describe("mobile sheet", () => {
+    beforeEach(() => stubMatchMedia({ [DESKTOP_QUERY]: false }));
+
+    it("layers the picker above the sheet; Escape closes the picker but not the sheet", async () => {
+      const user = userEvent.setup();
+      renderShell();
+      const sheet = await startWith(user, "Tessa");
+      expect(within(sheet).queryByRole("button", { name: /attach/i })).toBeNull();
+      const box = within(sheet).getByRole("textbox", { name: "Message Tessa" }) as HTMLTextAreaElement;
+      await waitFor(() => expect(box).toHaveFocus());
+      await user.type(box, "Hi");
+      await user.click(emojiButton(sheet));
+      expect(picker()).toHaveClass("z-[58]");
+      await user.click(within(picker()!).getByRole("button", { name: "Insert waving hand" }));
+      expect(box.value).toBe("Hi👋");
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(picker()).toBeNull());
+      expect(screen.getByRole("dialog", { name: "Quick chat with Tessa" })).toBeInTheDocument();
+      await user.click(within(sheet).getByRole("button", { name: "Send message" }));
+      expect(await within(sheet).findByText("Hi👋")).toBeInTheDocument();
+    });
+  });
+});
