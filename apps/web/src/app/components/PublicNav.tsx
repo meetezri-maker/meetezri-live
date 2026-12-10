@@ -5,12 +5,21 @@ import { BrandLogo } from "./BrandLogo";
 import { motion } from "motion/react";
 import { useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { PUBLIC_CTA_FOCUS_ON_DARK } from "../landing/publicCtaLink";
 import {
   isPublicRoutePath,
   PUBLIC_FIXED_HEADER_LOGO_SIZES,
   SITE_NAV_ACTIONS,
   SITE_NAV_LINKS,
 } from "@meetezri/public-content";
+
+// UI-135: fixed violet outline for the default (white) nav, whose links sat in nested
+// Link > motion.div > Button wrappers (two or three Tab stops each).
+const DEFAULT_NAV_FOCUS =
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-[#6d28d9]";
+
+// UI-135: motion on the Link itself (one Tab stop). Built from this file's own "react-router" Link.
+const MotionLink = motion.create(Link);
 
 function CinematicNavLink({
   to,
@@ -93,7 +102,7 @@ export function PublicNav({ variant = "default" }: PublicNavProps) {
             </Link>
             <Link
               to="/#pricing"
-              className="landing-cta-glow rounded-full bg-gradient-to-r from-[#E91E63] to-[#9C27B0] px-6 py-2.5 text-[13px] font-medium text-white transition-transform hover:scale-[1.02] active:scale-[0.98]"
+              className={`landing-cta-glow rounded-full bg-gradient-to-r from-[#E91E63] to-[#9C27B0] px-6 py-2.5 text-[13px] font-medium text-white transition-transform hover:scale-[1.02] active:scale-[0.98] ${PUBLIC_CTA_FOCUS_ON_DARK}`}
             >
               {SITE_NAV_ACTIONS.getStarted.label}
             </Link>
@@ -124,7 +133,7 @@ export function PublicNav({ variant = "default" }: PublicNavProps) {
               <Link
                 to="/#pricing"
                 onClick={() => setMobileMenuOpen(false)}
-                className="mt-1 inline-flex w-full items-center justify-center rounded-full bg-gradient-to-r from-[#E91E63] to-[#9C27B0] px-6 py-2.5 text-center text-sm font-medium text-white"
+                className={`mt-1 inline-flex w-full items-center justify-center rounded-full bg-gradient-to-r from-[#E91E63] to-[#9C27B0] px-6 py-2.5 text-center text-sm font-medium text-white ${PUBLIC_CTA_FOCUS_ON_DARK}`}
               >
                 Get Started
               </Link>
@@ -144,15 +153,14 @@ export function PublicNav({ variant = "default" }: PublicNavProps) {
     >
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="flex h-16 items-center justify-between">
-          <Link to="/" className="flex items-center gap-2">
-            <motion.div
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.95 }}
-              className="flex items-center justify-center"
-            >
-              <BrandLogo heightClass="h-10" variant="onLight" width={651} height={262} />
-            </motion.div>
-          </Link>
+          <MotionLink
+            to="/"
+            whileHover={{ scale: 1.05 }}
+            whileTap={{ scale: 0.95 }}
+            className={cn("flex items-center justify-center gap-2 rounded-md", DEFAULT_NAV_FOCUS)}
+          >
+            <BrandLogo heightClass="h-10" variant="onLight" width={651} height={262} />
+          </MotionLink>
 
           <div className="hidden items-center gap-5 lg:flex xl:gap-7">
             {SITE_NAV_LINKS.map((item) => (
@@ -168,14 +176,14 @@ export function PublicNav({ variant = "default" }: PublicNavProps) {
 
           <motion.div className="flex items-center gap-3">
             <div className="hidden items-center gap-3 sm:flex">
-              <Link to="/login">
-                <Button variant="ghost">Log In</Button>
-              </Link>
-              <Link to="/#pricing">
-                <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}>
-                  <Button>Get Started</Button>
-                </motion.div>
-              </Link>
+              <Button asChild variant="ghost" className={DEFAULT_NAV_FOCUS}>
+                <Link to="/login">Log In</Link>
+              </Button>
+              <Button asChild className={DEFAULT_NAV_FOCUS}>
+                <MotionLink to="/#pricing" whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}>
+                  Get Started
+                </MotionLink>
+              </Button>
             </div>
 
             <button
@@ -207,15 +215,19 @@ export function PublicNav({ variant = "default" }: PublicNavProps) {
                 {item.label}
               </Link>
             ))}
-            <div className="space-y-2 pt-2">
-              <Link to="/login" onClick={() => setMobileMenuOpen(false)}>
-                <Button variant="ghost" className="w-full">
+            {/* UI-135: `space-y-2` was inert on the old inline <a> wrappers (the buttons touched);
+                dropped so the menu keeps its original geometry now the anchors are the buttons. */}
+            <div className="pt-2">
+              <Button asChild variant="ghost" className={cn("w-full", DEFAULT_NAV_FOCUS)}>
+                <Link to="/login" onClick={() => setMobileMenuOpen(false)}>
                   Log In
-                </Button>
-              </Link>
-              <Link to="/#pricing" onClick={() => setMobileMenuOpen(false)}>
-                <Button className="w-full">Get Started</Button>
-              </Link>
+                </Link>
+              </Button>
+              <Button asChild className={cn("w-full", DEFAULT_NAV_FOCUS)}>
+                <Link to="/#pricing" onClick={() => setMobileMenuOpen(false)}>
+                  Get Started
+                </Link>
+              </Button>
             </div>
           </motion.div>
         ) : null}

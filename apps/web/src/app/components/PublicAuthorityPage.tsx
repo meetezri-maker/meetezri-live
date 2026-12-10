@@ -5,6 +5,7 @@ import { PublicNav } from "./PublicNav";
 import { LandingBackground } from "../landing/LandingBackground";
 import { LandingGlowCard, type LandingGlowVariant } from "../landing/LandingGlowCard";
 import { LandingHeroScene } from "../landing/LandingHeroScene";
+import { PUBLIC_CTA_FOCUS } from "../landing/publicCtaLink";
 
 export interface PublicAuthorityLink {
   href: string;
@@ -46,11 +47,11 @@ function AuthorityLinks({ links }: { links: readonly PublicAuthorityLink[] }) {
         <Link
           key={`${link.href}-${link.label}`}
           to={link.href}
-          className={
+          className={`${
             link.primary
               ? "landing-cta-glow inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#E91E63] to-[#9C27B0] px-6 py-3 text-sm font-semibold text-white"
               : "inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.05] px-6 py-3 text-sm font-medium text-white/85 transition-colors hover:bg-white/[0.09] hover:text-white"
-          }
+          } ${PUBLIC_CTA_FOCUS}`}
         >
           {link.label}
           <ArrowRight className="h-4 w-4" aria-hidden />

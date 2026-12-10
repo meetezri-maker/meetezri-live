@@ -1,8 +1,9 @@
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { PublicNav } from "../components/PublicNav";
 import { PublicFooter } from "../components/PublicFooter";
 import { Button } from "../components/ui/button";
 import { motion } from "motion/react";
+import { MotionLink, PUBLIC_CTA_FOCUS, PUBLIC_CTA_FOCUS_ON_DARK } from "../landing/publicCtaLink";
 import {
   Check,
   Zap,
@@ -432,16 +433,15 @@ export function Pricing() {
               className="flex justify-center"
             >
               <div onClick={startTrial}>
-                <Link to="/signup">
-                  <motion.span
-                    whileHover={{ scale: 1.02 }}
-                    whileTap={{ scale: 0.98 }}
-                    className="landing-cta-glow inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#E91E63] to-[#9C27B0] px-8 py-3.5 text-base font-semibold text-white"
-                  >
-                    Start With 30 Free Minutes
-                    <ArrowRight className="h-4 w-4" />
-                  </motion.span>
-                </Link>
+                <MotionLink
+                  to="/signup"
+                  whileHover={{ scale: 1.02 }}
+                  whileTap={{ scale: 0.98 }}
+                  className={`landing-cta-glow inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#E91E63] to-[#9C27B0] px-8 py-3.5 text-base font-semibold text-white ${PUBLIC_CTA_FOCUS_ON_DARK}`}
+                >
+                  Start With 30 Free Minutes
+                  <ArrowRight className="h-4 w-4" />
+                </MotionLink>
               </div>
             </motion.div>
 
@@ -608,16 +608,15 @@ export function Pricing() {
                 </ul>
                 <div className="flex justify-center">
                   <div onClick={startTrial}>
-                    <Link to="/signup">
-                      <motion.span
-                        whileHover={{ scale: 1.02 }}
-                        whileTap={{ scale: 0.98 }}
-                        className="landing-cta-glow inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#E91E63] to-[#9C27B0] px-8 py-3.5 text-base font-semibold text-white"
-                      >
-                        Start With 30 Free Minutes
-                        <ArrowRight className="h-4 w-4" />
-                      </motion.span>
-                    </Link>
+                    <MotionLink
+                      to="/signup"
+                      whileHover={{ scale: 1.02 }}
+                      whileTap={{ scale: 0.98 }}
+                      className={`landing-cta-glow inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#E91E63] to-[#9C27B0] px-8 py-3.5 text-base font-semibold text-white ${PUBLIC_CTA_FOCUS}`}
+                    >
+                      Start With 30 Free Minutes
+                      <ArrowRight className="h-4 w-4" />
+                    </MotionLink>
                   </div>
                 </div>
               </LandingGlowCard>
@@ -874,15 +873,14 @@ export function Pricing() {
                   thoughts you&apos;ve been carrying.
                 </p>
                 <div className="mt-6" onClick={startTrial}>
-                  <Link to="/signup" className="inline-block w-full sm:w-auto">
-                    <motion.span
-                      whileHover={{ scale: 1.02 }}
-                      whileTap={{ scale: 0.98 }}
-                      className="landing-cta-glow inline-flex w-full items-center justify-center rounded-xl bg-gradient-to-r from-[#E91E63] to-[#9C27B0] px-10 py-3.5 text-base font-semibold text-white sm:w-auto"
-                    >
-                      Start With 30 Free Minutes
-                    </motion.span>
-                  </Link>
+                  <MotionLink
+                    to="/signup"
+                    whileHover={{ scale: 1.02 }}
+                    whileTap={{ scale: 0.98 }}
+                    className={`landing-cta-glow inline-flex w-full items-center justify-center rounded-xl bg-gradient-to-r from-[#E91E63] to-[#9C27B0] px-10 py-3.5 text-base font-semibold text-white sm:w-auto ${PUBLIC_CTA_FOCUS}`}
+                  >
+                    Start With 30 Free Minutes
+                  </MotionLink>
                 </div>
               </div>
             </LandingGlowCard>

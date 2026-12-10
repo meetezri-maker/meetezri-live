@@ -33,7 +33,14 @@ export function PublicFooter() {
             <ul className="space-y-1.5 text-sm text-[var(--solace-ds-text-muted)]">
               {column.links.map((link) => (
                 <li key={`${column.heading}-${link.href}`}>
-                  <Link to={link.href} className="hover:text-white">{link.label}</Link>
+                  {/* UI-136: visible keyboard focus. The footer stays dark in both appearances, so the
+                      outline uses the fixed light value rather than the theme text token. */}
+                  <Link
+                    to={link.href}
+                    className="rounded-sm hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f7f3ff]"
+                  >
+                    {link.label}
+                  </Link>
                 </li>
               ))}
             </ul>

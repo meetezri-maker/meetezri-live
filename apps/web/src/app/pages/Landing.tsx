@@ -4,6 +4,7 @@ import { PublicNav } from "../components/PublicNav";
 import { PublicFooter } from "../components/PublicFooter";
 import { Button } from "../components/ui/button";
 import { motion } from "motion/react";
+import { MotionLink, PUBLIC_CTA_FOCUS, PUBLIC_CTA_FOCUS_ON_DARK } from "../landing/publicCtaLink";
 import {
   Heart,
   Video,
@@ -502,26 +503,24 @@ export function Landing() {
               className="flex w-full max-w-md flex-col gap-3 sm:max-w-none sm:flex-row sm:justify-center"
             >
               <div onClick={() => localStorage.setItem("selectedPlan", "trial")} className="w-full sm:w-auto">
-                <Link to="/signup" className="block w-full">
-                  <motion.span
-                    whileHover={{ scale: 1.02 }}
-                    whileTap={{ scale: 0.98 }}
-                    className="landing-cta-glow inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#E91E63] to-[#9C27B0] px-8 py-3.5 text-base font-semibold text-white sm:w-auto"
-                  >
-                    Start With 30 Free Minutes
-                    <ArrowRight className="h-4 w-4" />
-                  </motion.span>
-                </Link>
-              </div>
-              <Link to="/how-it-works" className="w-full sm:w-auto">
-                <motion.span
+                <MotionLink
+                  to="/signup"
                   whileHover={{ scale: 1.02 }}
                   whileTap={{ scale: 0.98 }}
-                  className="inline-flex w-full items-center justify-center rounded-xl border border-white/20 bg-black/25 px-8 py-3.5 text-base font-semibold text-white/90 backdrop-blur-sm transition-[box-shadow,border-color] hover:border-white/30 hover:shadow-[0_0_28px_-8px_rgba(168,85,247,0.4)] sm:w-auto"
+                  className={`landing-cta-glow inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#E91E63] to-[#9C27B0] px-8 py-3.5 text-base font-semibold text-white sm:w-auto ${PUBLIC_CTA_FOCUS_ON_DARK}`}
                 >
-                  See How Solace Works
-                </motion.span>
-              </Link>
+                  Start With 30 Free Minutes
+                  <ArrowRight className="h-4 w-4" />
+                </MotionLink>
+              </div>
+              <MotionLink
+                to="/how-it-works"
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.98 }}
+                className={`inline-flex w-full items-center justify-center rounded-xl border border-white/20 bg-black/25 px-8 py-3.5 text-base font-semibold text-white/90 backdrop-blur-sm transition-[box-shadow,border-color] hover:border-white/30 hover:shadow-[0_0_28px_-8px_rgba(168,85,247,0.4)] sm:w-auto ${PUBLIC_CTA_FOCUS_ON_DARK}`}
+              >
+                See How Solace Works
+              </MotionLink>
             </motion.div>
 
             <motion.div
@@ -891,16 +890,15 @@ export function Landing() {
             className="flex justify-center"
           >
             <div onClick={() => localStorage.setItem("selectedPlan", "trial")}>
-              <Link to="/signup">
-                <motion.span
-                  whileHover={{ scale: 1.02 }}
-                  whileTap={{ scale: 0.98 }}
-                  className="landing-cta-glow inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#E91E63] to-[#9C27B0] px-8 py-3.5 text-base font-semibold text-white"
-                >
-                  Start With 30 Free Minutes
-                  <ArrowRight className="h-4 w-4" />
-                </motion.span>
-              </Link>
+              <MotionLink
+                to="/signup"
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.98 }}
+                className={`landing-cta-glow inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#E91E63] to-[#9C27B0] px-8 py-3.5 text-base font-semibold text-white ${PUBLIC_CTA_FOCUS_ON_DARK}`}
+              >
+                Start With 30 Free Minutes
+                <ArrowRight className="h-4 w-4" />
+              </MotionLink>
             </div>
           </motion.div>
         </section>
@@ -1002,16 +1000,15 @@ export function Landing() {
             className="flex justify-center"
           >
             <div onClick={() => localStorage.setItem("selectedPlan", "trial")}>
-              <Link to="/signup">
-                <motion.span
-                  whileHover={{ scale: 1.02 }}
-                  whileTap={{ scale: 0.98 }}
-                  className="landing-cta-glow inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#E91E63] to-[#9C27B0] px-8 py-3.5 text-base font-semibold text-white"
-                >
-                  Try Your First Conversation
-                  <ArrowRight className="h-4 w-4" />
-                </motion.span>
-              </Link>
+              <MotionLink
+                to="/signup"
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.98 }}
+                className={`landing-cta-glow inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#E91E63] to-[#9C27B0] px-8 py-3.5 text-base font-semibold text-white ${PUBLIC_CTA_FOCUS_ON_DARK}`}
+              >
+                Try Your First Conversation
+                <ArrowRight className="h-4 w-4" />
+              </MotionLink>
             </div>
           </motion.div>
         </section>
@@ -1316,15 +1313,14 @@ export function Landing() {
                   a place to talk when you&apos;re ready.
                 </p>
                 <div className="mt-6" onClick={() => localStorage.setItem("selectedPlan", "trial")}>
-                  <Link to="/signup">
-                    <motion.span
-                      whileHover={{ scale: 1.02 }}
-                      whileTap={{ scale: 0.98 }}
-                      className="landing-cta-glow inline-flex items-center justify-center rounded-xl bg-gradient-to-r from-[#E91E63] to-[#9C27B0] px-10 py-3.5 text-base font-semibold text-white"
-                    >
-                      Start With 30 Free Minutes
-                    </motion.span>
-                  </Link>
+                  <MotionLink
+                    to="/signup"
+                    whileHover={{ scale: 1.02 }}
+                    whileTap={{ scale: 0.98 }}
+                    className={`landing-cta-glow inline-flex items-center justify-center rounded-xl bg-gradient-to-r from-[#E91E63] to-[#9C27B0] px-10 py-3.5 text-base font-semibold text-white ${PUBLIC_CTA_FOCUS}`}
+                  >
+                    Start With 30 Free Minutes
+                  </MotionLink>
                 </div>
                 <p className="mt-3 text-sm text-[var(--solace-ds-text-muted)]">
                   No credit card required • Continue only if it helps
