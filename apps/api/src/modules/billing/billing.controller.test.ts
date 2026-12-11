@@ -6,7 +6,6 @@ jest.mock('./index', () => ({
   cancelSubscription: jest.fn(),
   getBillingHistory: jest.fn(),
   getSubscription: mockGetSubscription,
-  updateSubscription: jest.fn(),
   getAllSubscriptions: jest.fn(),
   updateSubscriptionById: jest.fn(),
   createCreditPurchaseSession: jest.fn(),

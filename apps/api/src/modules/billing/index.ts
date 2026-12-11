@@ -6,7 +6,6 @@ export {
   linkSubscriptionToUser,
   createPortalSession,
   createSubscription,
-  updateSubscription,
   updateSubscriptionById,
   cancelSubscription,
   getBillingHistory,

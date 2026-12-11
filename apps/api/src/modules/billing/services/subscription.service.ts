@@ -502,26 +502,6 @@ export async function createSubscription(userId: string, data: CreateSubscriptio
   return { id: 'pending', status: 'pending' };
 }
 
-export async function updateSubscription(userId: string, data: UpdateSubscriptionInput) {
-  const sub = await prisma.subscriptions.findFirst({
-    where: { user_id: userId, status: 'active' },
-  });
-
-  if (!sub) {
-    throw new Error('No active subscription found');
-  }
-
-  const updated = await prisma.subscriptions.update({
-    where: { id: sub.id },
-    data: {
-      ...data,
-      updated_at: new Date(),
-    },
-  });
-  clearUserBillingCaches(userId);
-  return updated;
-}
-
 export async function updateSubscriptionById(id: string, data: UpdateSubscriptionInput) {
   clearSubscriptionsCache();
   const updated = await prisma.subscriptions.update({

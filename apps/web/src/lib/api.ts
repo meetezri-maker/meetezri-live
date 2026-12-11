@@ -393,6 +393,8 @@ export interface ContentHubDetail extends ContentHubListItem {
   metaDescription: string | null;
   featuredImageUrl: string | null;
   featuredImageAlt: string | null;
+  featuredImageWidth: number | null;
+  featuredImageHeight: number | null;
   body: unknown;
   typeFields: Record<string, unknown>;
   editorial: Record<string, unknown>;
@@ -468,6 +470,8 @@ export interface ContentHubUpdateBody {
   metaDescription?: string | null;
   featuredImageUrl?: string | null;
   featuredImageAlt?: string | null;
+  featuredImageWidth?: number | null;
+  featuredImageHeight?: number | null;
   body?: unknown;
   typeFields?: Record<string, unknown>;
   editorial?: Record<string, unknown>;
@@ -3215,16 +3219,6 @@ export const api = {
         body: JSON.stringify({}),
       });
       return handleResponse(res, 'Failed to create portal session');
-    },
-
-    async updateSubscription(data: { plan_type?: 'trial' | 'core' | 'pro'; billing_cycle?: 'monthly' | 'yearly' }) {
-      const headers = await getHeaders();
-      const res = await fetch(`${API_URL}/billing`, {
-        method: 'PATCH',
-        headers,
-        body: JSON.stringify(data),
-      });
-      return handleResponse(res, 'Failed to update subscription');
     },
 
     async cancelSubscription() {

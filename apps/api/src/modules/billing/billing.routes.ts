@@ -1,8 +1,7 @@
 import { FastifyInstance } from 'fastify';
 import { 
   createSubscriptionSchema, 
-  createCreditPurchaseSchema, 
-  updateSubscriptionSchema,
+  createCreditPurchaseSchema,
   subscriptionResponseSchema,
   invoiceResponseSchema,
   adminInvoiceResponseSchema,
@@ -113,19 +112,10 @@ export async function billingRoutes(app: FastifyInstance) {
     billingController.createPortalSessionHandler
   );
 
-  app.patch(
-    '/',
-    {
-      schema: {
-        body: updateSubscriptionSchema,
-        response: {
-          200: subscriptionResponseSchema,
-        },
-      },
-      preHandler: [app.authenticate],
-    },
-    billingController.updateSubscriptionHandler
-  );
+  // There is deliberately NO member-facing `PATCH /` here. It used to write `plan_type`/`status`
+  // from the request body, which let any signed-in member grant themselves a paid plan. Plan and
+  // status change only through Stripe (checkout, portal, webhooks, sync) or the admin service.
+  // Do not reintroduce a public subscription-update endpoint.
 
   app.post(
     '/cancel',

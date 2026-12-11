@@ -5,7 +5,6 @@ import {
   cancelSubscription,
   getBillingHistory,
   getSubscription,
-  updateSubscription,
   getAllSubscriptions,
   updateSubscriptionById,
   createCreditPurchaseSession,
@@ -137,19 +136,6 @@ export async function createPortalSessionHandler(
   const user = request.user as UserPayload;
   const result = await createPortalSession(user.sub);
   return reply.send(result);
-}
-
-export async function updateSubscriptionHandler(
-  request: FastifyRequest<{ Body: UpdateSubscriptionInput }>,
-  reply: FastifyReply
-) {
-  const user = request.user as UserPayload;
-  try {
-    const subscription = await updateSubscription(user.sub, request.body);
-    return reply.send(subscription);
-  } catch (error) {
-    return reply.code(404).send({ message: 'Active subscription not found' });
-  }
 }
 
 export async function cancelSubscriptionHandler(
