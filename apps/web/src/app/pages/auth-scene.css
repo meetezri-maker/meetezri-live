@@ -33,7 +33,8 @@ html[data-ezri-theme="light"] #solace-auth-scene :is([class*="bg-white/"], input
  * Exception (measured): the shared <Input> renders its own password visibility toggle as
  * `text-muted-foreground hover:text-foreground`. Those are theme tokens, so `revert-layer` cannot restore them:
  * under light they resolve to #667085 / #101828, which measured 2.8-3.2:1 (hover: navy) on the dark field
- * (dark appearance: 5.3-7.0:1). Only Invite uses that built-in toggle; Login and Signup render their own.
+ * (dark appearance: 5.3-7.0:1). Invite (since UI-142), Login's password field and Signup render their own toggles; the
+ * built-in one remains on Login's PIN/answer field in the sign-in recovery step.
  * The colours below are the dark-appearance token values from styles/theme.css.
  */
 html[data-theme="light"] #solace-auth-scene input + button.text-muted-foreground,

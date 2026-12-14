@@ -156,3 +156,37 @@ describe('VerifyEmail keeps its dark photographic scene under saved Light Appear
     expect(api.resendVerificationEmail).not.toHaveBeenCalled();
   });
 });
+
+describe('VerifyEmail keyboard access and contrast (UI-143)', () => {
+  it('reaches Back to Login once, as a link that carries the pill and a focus outline', async () => {
+    authState = { user: null, profile: null };
+    const user = (await import('@testing-library/user-event')).default.setup();
+    renderVerifyEmail();
+    const link = screen.getByRole('link', { name: /Back to Login/ });
+    expect(link).toHaveAttribute('href', '/login');
+    expect(link).toHaveClass('h-[60px]', 'focus-visible:outline-[#f7f3ff]');
+    // motion's whileTap used to sit on an inner span, which made it a second Tab stop.
+    expect(link.querySelectorAll('[tabindex]')).toHaveLength(0);
+
+    // One full pass of the Tab order (stop when focus comes back round to the first stop).
+    const stops: Element[] = [];
+    for (let i = 0; i < 40; i++) {
+      await user.tab();
+      const active = document.activeElement;
+      if (!active || active === document.body) continue;
+      if (stops.includes(active)) break;
+      stops.push(active);
+    }
+    const backStops = stops.filter((e) => /Back to Login/.test(e.textContent ?? ''));
+    expect(backStops).toHaveLength(1);
+    expect(backStops[0]).toBe(link);
+  });
+
+  it('gives Resend and the sign-up link a focus outline and raises the supporting copy', () => {
+    authState = { user: null, profile: null };
+    renderVerifyEmail();
+    expect(screen.getByRole('button', { name: 'Resend email' })).toHaveClass('focus-visible:outline-2', 'focus-visible:outline-[#f7f3ff]');
+    expect(screen.getByRole('link', { name: 'try signing up again' })).toHaveClass('focus-visible:outline-[#f7f3ff]');
+    expect(screen.getByText(/Didn.t receive the email\?/)).toHaveClass('text-white/[0.66]');
+  });
+});

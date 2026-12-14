@@ -2,7 +2,7 @@ import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { useNavigate, useLocation } from "react-router-dom";
-import { KeyRound, CheckCircle, Mail, Loader2 } from "lucide-react";
+import { KeyRound, CheckCircle, Mail, Loader2, Eye, EyeOff } from "lucide-react";
 import { PasswordStrengthMeter } from "../components/ui/PasswordStrengthMeter";
 import { PublicNav } from "../components/PublicNav";
 import { useState, useEffect, useRef } from "react";
@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { useAuth } from "../contexts/AuthContext";
 import { cn } from "@/lib/utils";
 import "./auth-scene.css";
+import { AUTH_FOCUS } from "./authFocus";
 
 const INVITE_PANEL_SHELL = cn(
   "relative w-full overflow-visible rounded-[20px] border border-[#e879a9]/20 sm:rounded-[22px]",
@@ -20,12 +21,36 @@ const INVITE_PANEL_SHELL = cn(
 );
 
 const glassInput = cn(
-  "h-10 w-full rounded-xl border border-white/12 bg-white/[0.045] text-[13px] text-white",
+  "h-10 w-full rounded-xl border border-white/[0.36] bg-white/[0.045] text-[13px] text-white",
   "shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] outline-none transition-[box-shadow,border-color]",
-  "placeholder:text-violet-200/35 focus:border-[#E91E63]/45 focus:ring-2 focus:ring-[#E91E63]/28 sm:text-[14px]",
+  "placeholder:text-violet-200/60 focus:border-[#f472b8] focus:ring-2 focus:ring-[#f472b8]/70 sm:text-[14px]",
+  // UI-143: the shared <Input> adds `focus-visible:border-ring` / `ring-ring/50`, which follow `focus:` in the cascade and
+  // drew a 1.4:1 ring on this dark card. Naming the same colours under `focus-visible:` lets cn() replace them here only.
+  "focus-visible:border-[#f472b8] focus-visible:ring-[#f472b8]/70",
 );
 
 const glassLabel = "text-[13px] font-medium text-violet-200/75";
+
+/**
+ * UI-142 (Batch 20A): the shared <Input>'s built-in visibility toggle is `tabIndex={-1}` and 16px, so keyboard users
+ * could not reveal the password. Invite renders its own toggle instead (as Login and Signup do), leaving the shared
+ * Input unchanged for its other consumers. The 40x40 target fills the input's reserved right padding (`pr-10`), so the
+ * 16px icon keeps its position and never overlaps the text. The colours are the dark-appearance values the old toggle
+ * showed (auth-scene.css restored them under light), so both appearances look as before.
+ */
+function InvitePasswordToggle({ show, onToggle, controls }: { show: boolean; onToggle: () => void; controls: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-label={show ? "Hide password" : "Show password"}
+      aria-controls={controls}
+      className="absolute inset-y-0 right-0 z-[1] flex w-10 items-center justify-center rounded-r-xl text-[#a7a1b8] transition-colors hover:text-[rgba(244,244,245,0.96)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-violet-200"
+    >
+      {show ? <EyeOff className="h-4 w-4" aria-hidden /> : <Eye className="h-4 w-4" aria-hidden />}
+    </button>
+  );
+}
 
 export function InviteCreatePassword() {
   const navigate = useNavigate();
@@ -33,6 +58,8 @@ export function InviteCreatePassword() {
   const { user } = useAuth();
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
   /** Session established and URL tokens (if any) processed */
@@ -208,7 +235,7 @@ export function InviteCreatePassword() {
               </div>
               <h3 className="text-xl font-semibold text-[#faf8fc]">You&apos;re all set</h3>
               <p className="text-sm text-violet-200/75">Redirecting to your dashboard…</p>
-              <Button className="mt-4 w-full" onClick={() => navigate("/app/dashboard", { replace: true })}>
+              <Button className={cn(AUTH_FOCUS, "mt-4 w-full")} onClick={() => navigate("/app/dashboard", { replace: true })}>
                 Go to dashboard
               </Button>
             </div>
@@ -229,45 +256,61 @@ export function InviteCreatePassword() {
                     autoComplete="username"
                   />
                 </div>
-                <p className="text-xs text-violet-200/55">This is the account your admin invited.</p>
+                <p className="text-xs text-violet-200/75">This is the account your admin invited.</p>
               </div>
 
               <div className="space-y-2">
                 <Label htmlFor="password" className={glassLabel}>
                   Password
                 </Label>
-                <Input
-                  id="password"
-                  type="password"
-                  placeholder="••••••••"
-                  className={glassInput}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                  disabled={isLoading}
-                  autoComplete="new-password"
-                />
-                <PasswordStrengthMeter password={password} />
+                <div className="relative">
+                  <Input
+                    id="password"
+                    type={showPassword ? "text" : "password"}
+                    showPasswordToggle={false}
+                    placeholder="••••••••"
+                    className={cn(glassInput, "pr-10")}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                    disabled={isLoading}
+                    autoComplete="new-password"
+                  />
+                  <InvitePasswordToggle show={showPassword} onToggle={() => setShowPassword((v) => !v)} controls="password" />
+                </div>
+                {/* UI-143: the shared meter's unmet items are text-gray-500 (3.0:1 on this dark card; its dark: variant never
+                    applies here). Lift them on this page only; met items and the bar keep their colours. */}
+                <div className="[&_li_span.text-gray-500]:text-violet-200/75">
+                  <PasswordStrengthMeter password={password} />
+                </div>
               </div>
 
               <div className="space-y-2">
                 <Label htmlFor="confirmPassword" className={glassLabel}>
                   Confirm password
                 </Label>
-                <Input
-                  id="confirmPassword"
-                  type="password"
-                  placeholder="••••••••"
-                  className={glassInput}
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  required
-                  disabled={isLoading}
-                  autoComplete="new-password"
-                />
+                <div className="relative">
+                  <Input
+                    id="confirmPassword"
+                    type={showConfirmPassword ? "text" : "password"}
+                    showPasswordToggle={false}
+                    placeholder="••••••••"
+                    className={cn(glassInput, "pr-10")}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    required
+                    disabled={isLoading}
+                    autoComplete="new-password"
+                  />
+                  <InvitePasswordToggle
+                    show={showConfirmPassword}
+                    onToggle={() => setShowConfirmPassword((v) => !v)}
+                    controls="confirmPassword"
+                  />
+                </div>
               </div>
 
-              <Button type="submit" className="w-full" disabled={isLoading || !email} isLoading={isLoading}>
+              <Button type="submit" className={cn(AUTH_FOCUS, "w-full")} disabled={isLoading || !email} isLoading={isLoading}>
                 Create password & continue
               </Button>
             </form>

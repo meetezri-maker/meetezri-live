@@ -14,6 +14,8 @@ import {
   storePendingVerification,
 } from "@/lib/pendingVerification";
 import "./auth-scene.css";
+import { AUTH_FOCUS } from "./authFocus";
+import { MotionLink } from "../landing/publicCtaLink";
 
 const VERIFY_HERO_BG = "/solace/login-cinematic-lock.png";
 const VERIFY_NAV_H = "72px";
@@ -467,6 +469,7 @@ export function VerifyEmail() {
                     onClick={handleResend}
                     disabled={isResending || resendCooldown > 0 || !verificationEmail}
                     className={cn(
+                      AUTH_FOCUS,
                       "group flex h-[52px] w-full items-center justify-center gap-2 rounded-[18px]",
                       "border border-[#9C27B0]/35 bg-white/[0.04] text-[15px] font-medium text-white/90",
                       "shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] transition-[box-shadow,transform,opacity] duration-300",
@@ -484,9 +487,11 @@ export function VerifyEmail() {
                       : "Resend email"}
                   </button>
 
-                  <Link to="/login" className="block">
-                    <motion.span
-                      className={cn(
+                  {/* UI-143: the motion props sit on the link itself; on an inner span they added a second Tab stop. */}
+                  <MotionLink
+                    to="/login"
+                    className={cn(
+                        AUTH_FOCUS,
                         "group flex h-[60px] w-full items-center justify-center gap-2 rounded-[18px]",
                         "bg-gradient-to-r from-[#D42680] via-[#E91E63] to-[#633BBC] text-[15px] font-medium text-white",
                         "shadow-[0_0_0_1px_rgba(255,255,255,0.08),0_0_40px_-8px_rgba(233,30,99,0.65),0_16px_48px_-16px_rgba(99,59,188,0.55)]",
@@ -502,14 +507,13 @@ export function VerifyEmail() {
                         className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-0.5"
                         aria-hidden
                       />
-                    </motion.span>
-                  </Link>
+                  </MotionLink>
 
-                  <p className="text-center text-[12px] leading-relaxed text-white/[0.52] sm:text-[13px]">
+                  <p className="text-center text-[12px] leading-relaxed text-white/[0.66] sm:text-[13px]">
                     Didn&apos;t receive the email? Check your spam folder or{" "}
                     <Link
                       to="/signup"
-                      className="font-medium text-[#e879f9] transition-colors hover:text-[#f9a8d4] hover:underline"
+                      className={cn(AUTH_FOCUS, "rounded-sm font-medium text-[#e879f9] transition-colors hover:text-[#f9a8d4] hover:underline")}
                     >
                       try signing up again
                     </Link>{" "}

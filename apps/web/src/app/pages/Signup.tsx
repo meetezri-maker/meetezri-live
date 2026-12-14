@@ -48,6 +48,7 @@ import {
 import { cn } from "@/lib/utils";
 import { PublicNav } from "../components/PublicNav";
 import "./auth-scene.css";
+import { AUTH_FOCUS } from "./authFocus";
 import { SolaceDateOfBirthPicker } from "@/app/solace";
 import { isEligibleAccountDob, MIN_ACCOUNT_AGE_YEARS } from "@/lib/profileAge";
 
@@ -75,8 +76,10 @@ type SignupFormValues = z.infer<typeof signupSchema>;
 /** Same twilight scene as login — full-page backdrop. */
 const SIGNUP_HERO_BG = "/solace/emotional-focus-twilight-sanctuary.jpg";
 
+// UI-143: most fields here are the shared <Input>, whose `focus-visible:border-ring` / `ring-ring/50` follow `focus:` in the
+// cascade; naming the colours under `focus-visible:` lets cn() replace them on this page only.
 const glassInput =
-  "h-10 w-full rounded-xl border border-white/12 bg-white/[0.045] text-[13px] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] outline-none transition-[box-shadow,border-color] placeholder:text-violet-200/35 focus:border-[#E91E63]/45 focus:ring-2 focus:ring-[#E91E63]/28 focus-visible:ring-[#E91E63]/28 sm:text-[14px]";
+  "h-10 w-full rounded-xl border border-white/[0.36] bg-white/[0.045] text-[13px] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] outline-none transition-[box-shadow,border-color] placeholder:text-violet-200/60 focus:border-[#f472b8] focus:ring-2 focus:ring-[#f472b8]/70 focus-visible:border-[#f472b8] focus-visible:ring-[#f472b8]/70 sm:text-[14px]";
 
 const SIGNUP_PANEL_SHELL = cn(
   "relative w-full overflow-visible rounded-[20px] border border-[#e879a9]/20 sm:rounded-[22px] lg:rounded-[24px]",
@@ -180,7 +183,7 @@ function SignupBenefitsList({ className, compact }: SignupBenefitsListProps) {
             >
               {title}
             </p>
-            <p className="mt-1 text-[13px] leading-relaxed text-violet-200/62">
+            <p className="mt-1 text-[13px] leading-relaxed text-violet-200/75">
               {description}
             </p>
           </div>
@@ -210,7 +213,7 @@ function SignupTrustCard({ className }: SignupTrustCardProps) {
         </div>
         <div>
           <p className="text-[15px] font-medium text-white/95">You&apos;re in safe hands</p>
-          <p className="mt-2 text-[13px] leading-relaxed text-violet-200/65">
+          <p className="mt-2 text-[13px] leading-relaxed text-violet-200/75">
             Solace is designed to support you with care, compassion, and complete privacy.
           </p>
         </div>
@@ -246,7 +249,7 @@ function SignupWelcomeBlock({ className, showMark = true }: SignupWelcomeBlockPr
           />
         </span>
       </h1>
-      <p className="mt-5 max-w-md text-[15px] leading-relaxed text-violet-200/72">
+      <p className="mt-5 max-w-md text-[15px] leading-relaxed text-violet-200/80">
         Join thousands who trust Solace for their mental health and wellbeing
       </p>
     </div>
@@ -303,7 +306,7 @@ const PasswordField = forwardRef<HTMLInputElement, PasswordFieldProps>(
           onClick={onToggle}
           // UI-004: a 44x40 hit area filling the input's reserved right padding (pr-11); the 18px icon stays 23px from the edge.
           // The field stays dark in every appearance (auth-scene.css), so one light outline colour fits both.
-          className="absolute inset-y-0 right-0 z-[1] flex w-11 items-center justify-center rounded-r-xl pr-0.5 text-violet-200/50 transition-colors hover:text-violet-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-violet-200"
+          className="absolute inset-y-0 right-0 z-[1] flex w-11 items-center justify-center rounded-r-xl pr-0.5 text-violet-200/70 transition-colors hover:text-violet-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-violet-200"
           aria-label={show ? "Hide password" : "Show password"}
         >
           {show ? <EyeOff size={18} /> : <Eye size={18} />}
@@ -609,7 +612,7 @@ export function Signup() {
                       <button
                         type="button"
                         onClick={handleGoogleLogin}
-                        className="flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-white/12 bg-white/[0.045] text-[13px] font-medium text-white/95 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] transition-[box-shadow,background-color,border-color] hover:border-[#E91E63]/28 hover:bg-white/[0.08] sm:text-[14px]"
+                        className={cn(AUTH_FOCUS, "flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-white/12 bg-white/[0.045] text-[13px] font-medium text-white/95 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] transition-[box-shadow,background-color,border-color] hover:border-[#E91E63]/28 hover:bg-white/[0.08] sm:text-[14px]")}
                       >
                         <svg className="h-[22px] w-[22px]" viewBox="0 0 24 24" aria-hidden>
                           <path
@@ -634,7 +637,7 @@ export function Signup() {
 
                       <div className="my-3 flex items-center gap-2.5">
                         <div className="h-px flex-1 bg-gradient-to-r from-transparent via-white/[0.08] to-white/[0.22]" />
-                        <span className="text-[11px] uppercase tracking-[0.22em] text-violet-200/42">
+                        <span className="text-[11px] uppercase tracking-[0.22em] text-violet-200/70">
                           Or sign up with email
                         </span>
                         <div className="h-px flex-1 bg-gradient-to-l from-transparent via-white/[0.08] to-white/[0.22]" />
@@ -736,7 +739,9 @@ export function Signup() {
                                     showAgeHint
                                     placeholder="MM/DD/YYYY"
                                     triggerClassName={cn(glassInput, "pl-3.5")}
-                                    className="w-full"
+                                    // UI-143: the shared calendar trigger's ring (violet-500/35) measured 1.5:1 and its error border
+                                    // (rose-400/40) 2.1:1 on this dark card; brighten both here only.
+                                    className="w-full [&_button[aria-haspopup]:focus-visible]:ring-[#f7f3ff] [&_input[aria-invalid=true]]:border-rose-400/70"
                                   />
                                 </FormControl>
                                 <FormMessage className="text-[#fda4af]" />
@@ -763,7 +768,13 @@ export function Signup() {
                                     autoComplete="new-password"
                                   />
                                 </FormControl>
-                                <PasswordStrengthMeter password={field.value ?? ""} />
+                                {/* UI-143: lift the shared meter's unmet items (text-gray-500, 3.0:1 here) on this page only. The
+                                    wrapper renders only with the meter (which is empty until typing), so the FormItem spacing is unchanged. */}
+                                {field.value ? (
+                                  <div className="[&_li_span.text-gray-500]:text-violet-200/75">
+                                    <PasswordStrengthMeter password={field.value} />
+                                  </div>
+                                ) : null}
                                 <FormMessage className="text-[#fda4af]" />
                               </FormItem>
                             )}
@@ -796,7 +807,7 @@ export function Signup() {
                           <button
                             type="submit"
                             disabled={isLoading}
-                            className="group relative mt-1 flex h-10 w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-[#E91E63] via-[#c026d3] to-[#9C27B0] text-[13px] font-semibold text-white shadow-[0_0_28px_-10px_rgba(233,30,99,0.45),inset_0_1px_0_rgba(255,255,255,0.18)] transition-[transform,box-shadow] duration-300 hover:shadow-[0_0_40px_-6px_rgba(168,85,247,0.38)] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-55 sm:text-[14px]"
+                            className="group relative mt-1 flex h-10 w-full items-center justify-center gap-2 overflow-hidden rounded-xl focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-[#f7f3ff] bg-gradient-to-r from-[#E91E63] via-[#c026d3] to-[#9C27B0] text-[13px] font-semibold text-white shadow-[0_0_28px_-10px_rgba(233,30,99,0.45),inset_0_1px_0_rgba(255,255,255,0.18)] transition-[transform,box-shadow] duration-300 hover:shadow-[0_0_40px_-6px_rgba(168,85,247,0.38)] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-55 sm:text-[14px]"
                           >
                             <span className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_30%_0%,rgba(255,255,255,0.28),transparent_55%)] opacity-60 mix-blend-screen" />
                             <span className="relative z-[1] flex items-center gap-2">
@@ -1083,7 +1094,7 @@ export function Signup() {
                       Already have an account?{" "}
                       <Link
                         to="/login"
-                        className="font-medium text-[#f472b8] transition-colors hover:text-[#fbcfe8]"
+                        className={cn(AUTH_FOCUS, "rounded-sm font-medium text-[#f472b8] transition-colors hover:text-[#fbcfe8]")}
                       >
                         Log in
                       </Link>
@@ -1091,18 +1102,18 @@ export function Signup() {
                   )}
 
                   {phase === "form" && (
-                    <p className="mt-4 text-center text-[11px] leading-relaxed text-violet-200/42">
+                    <p className="mt-4 text-center text-[11px] leading-relaxed text-violet-200/70">
                       By signing up, you agree to our{" "}
                       <Link
                         to="/terms"
-                        className="text-[#f472b8]/95 hover:text-[#fbcfe8]"
+                        className={cn(AUTH_FOCUS, "rounded-sm text-[#f472b8]/95 hover:text-[#fbcfe8]")}
                       >
                         Terms &amp; Conditions
                       </Link>{" "}
                       and{" "}
                       <Link
                         to="/privacy"
-                        className="text-[#f472b8]/95 hover:text-[#fbcfe8]"
+                        className={cn(AUTH_FOCUS, "rounded-sm text-[#f472b8]/95 hover:text-[#fbcfe8]")}
                       >
                         Privacy Policy
                       </Link>

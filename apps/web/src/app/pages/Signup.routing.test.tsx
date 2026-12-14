@@ -541,3 +541,46 @@ describe('Signup keeps its dark photographic scene under saved Light Appearance'
     for (const list of selectors) for (const sel of list.split(/,(?![^(]*\))/)) expect(sel).toContain('#solace-auth-scene');
   });
 });
+
+describe('Signup focus outlines and text contrast (UI-143)', () => {
+  it('gives every control without its own focus style a light keyboard outline', () => {
+    const { container } = renderSignup();
+    for (const el of [
+      screen.getByRole('button', { name: 'Sign up with Google' }),
+      screen.getByRole('button', { name: /Create Account/ }),
+      screen.getByRole('link', { name: 'Log in' }),
+      screen.getByRole('link', { name: 'Terms & Conditions' }),
+      screen.getByRole('link', { name: 'Privacy Policy' }),
+    ]) {
+      expect(el).toHaveClass('focus-visible:outline-2', 'focus-visible:outline-solid', 'focus-visible:outline-[#f7f3ff]');
+    }
+    // The shared calendar trigger keeps its own classes; Signup brightens its ring from the wrapper only.
+    const trigger = screen.getByRole('button', { name: 'Open calendar' });
+    expect(trigger).toHaveClass('focus-visible:ring-violet-500/35');
+    expect(container.querySelector('[class~="[&_button[aria-haspopup]:focus-visible]:ring-[#f7f3ff]"]')).toContainElement(trigger);
+  });
+
+  it('raises placeholders, input boundaries, the input focus ring, toggle icons and the small print', () => {
+    renderSignup();
+    for (const placeholder of ['you@example.com', 'At least 8 characters', 'Re-enter your password']) {
+      const classes = screen.getByPlaceholderText(placeholder).className.split(/\s+/);
+      expect(classes).toEqual(expect.arrayContaining(['border-white/[0.36]', 'placeholder:text-violet-200/60', 'focus:ring-[#f472b8]/70', 'focus-visible:border-[#f472b8]', 'focus-visible:ring-[#f472b8]/70']));
+      expect(classes).not.toContain('focus-visible:ring-ring/50');
+      expect(classes).not.toContain('focus-visible:border-ring');
+      expect(classes).not.toContain('border-white/12');
+    }
+    for (const toggle of screen.getAllByRole('button', { name: 'Show password' })) expect(toggle).toHaveClass('text-violet-200/70');
+    expect(screen.getByText('Or sign up with email')).toHaveClass('text-violet-200/70');
+    expect(screen.getByText(/By signing up, you agree/).closest('p')).toHaveClass('text-violet-200/70');
+  });
+
+  it('lifts unmet strength items from the page wrapper without changing the shared meter', async () => {
+    const user = userEvent.setup();
+    renderSignup();
+    await user.type(screen.getByPlaceholderText('At least 8 characters'), 'samplepass');
+    const unmet = screen.getByText('Uppercase letter (A–Z)');
+    expect(unmet).toHaveClass('text-gray-500');
+    expect(unmet.closest('[class~="[&_li_span.text-gray-500]:text-violet-200/75"]')).not.toBeNull();
+    expect(signUp).not.toHaveBeenCalled();
+  });
+});

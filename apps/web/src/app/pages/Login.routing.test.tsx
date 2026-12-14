@@ -338,3 +338,34 @@ describe('Login form behaviour (mocked auth)', () => {
     expect(signInWithPassword).not.toHaveBeenCalled();
   });
 });
+
+describe('Login focus outlines and text contrast (UI-143)', () => {
+  it('gives every control without its own focus style a light keyboard outline', () => {
+    renderLogin();
+    for (const el of [
+      screen.getByRole('button', { name: 'Continue with Google' }),
+      screen.getByRole('link', { name: 'Forgot?' }),
+      screen.getByRole('button', { name: 'Log In' }),
+      screen.getByRole('link', { name: 'Sign up' }),
+      screen.getByRole('link', { name: 'Terms & Conditions' }),
+      screen.getByRole('link', { name: 'Privacy Policy' }),
+    ]) {
+      expect(el).toHaveClass('focus-visible:outline-2', 'focus-visible:outline-solid', 'focus-visible:outline-[#f7f3ff]');
+    }
+  });
+
+  it('raises placeholders, input boundaries, the input focus ring, the toggle icon and the small print', () => {
+    renderLogin();
+    for (const input of [screen.getByPlaceholderText('you@example.com'), screen.getByPlaceholderText('Enter your password')]) {
+      const classes = input.className.split(/\s+/);
+      expect(classes).toEqual(expect.arrayContaining(['border-white/[0.36]', 'placeholder:text-violet-200/60', 'focus:ring-[#f472b8]/70', 'focus-visible:border-[#f472b8]', 'focus-visible:ring-[#f472b8]/70']));
+      expect(classes).not.toContain('focus-visible:ring-ring/50');
+      expect(classes).not.toContain('focus-visible:border-ring');
+      expect(classes).not.toContain('border-white/12');
+    }
+    expect(screen.getByRole('button', { name: 'Show password' })).toHaveClass('text-violet-200/70');
+    expect(screen.getByText('OR')).toHaveClass('text-violet-200/70');
+    expect(screen.getByText(/By logging in, you agree/).closest('p')).toHaveClass('text-violet-200/70');
+    expect(screen.getByText(/Don.t have an account\?/)).toHaveClass('text-violet-200/80');
+  });
+});

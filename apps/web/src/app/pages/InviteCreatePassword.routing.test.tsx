@@ -126,3 +126,78 @@ describe('Invite behaviour (mocked Supabase)', () => {
     expect(document.querySelector('#solace-auth-scene')).not.toBeNull();
   });
 });
+
+describe('Invite password visibility toggles are keyboard operable (UI-142)', () => {
+  it('puts both toggles in the Tab order with names that follow their state', async () => {
+    const user = userEvent.setup();
+    renderInvite();
+    const password = (await screen.findByLabelText('Password')) as HTMLInputElement;
+    const confirm = screen.getByLabelText('Confirm password') as HTMLInputElement;
+    const toggles = screen.getAllByRole('button', { name: 'Show password' });
+    expect(toggles).toHaveLength(2);
+    expect(toggles[0]).toHaveAttribute('aria-controls', 'password');
+    expect(toggles[1]).toHaveAttribute('aria-controls', 'confirmPassword');
+    // The shared Input's built-in toggle (tabIndex -1) is no longer rendered on this page.
+    expect(document.querySelector('button[tabindex="-1"]')).toBeNull();
+    for (const toggle of toggles) {
+      const classes = toggle.className.split(/\s+/);
+      // A 40x40 target filling the input's reserved right padding (pr-10); the 16px icon keeps its place.
+      expect(classes).toEqual(expect.arrayContaining(['absolute', 'inset-y-0', 'right-0', 'w-10', 'focus-visible:outline-2', 'focus-visible:outline-violet-200']));
+      expect(toggle.querySelector('svg')).toHaveClass('h-4', 'w-4');
+      expect(toggle).toHaveAttribute('type', 'button');
+      expect(toggle.tabIndex).toBe(0);
+    }
+    expect(password.className.split(/\s+/)).toContain('pr-10');
+    expect(confirm.className.split(/\s+/)).toContain('pr-10');
+
+    password.focus();
+    await user.tab();
+    expect(toggles[0]).toHaveFocus();
+    await user.tab();
+    expect(confirm).toHaveFocus();
+    await user.tab();
+    expect(toggles[1]).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(confirm).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(toggles[0]).toHaveFocus();
+  });
+
+  it('reveals with Enter and Space without submitting, and keeps the strength checklist', async () => {
+    const user = userEvent.setup();
+    renderInvite();
+    const password = (await screen.findByLabelText('Password')) as HTMLInputElement;
+    await user.type(password, 'samplepass');
+    // Unmet items are lifted from this page's wrapper; the shared meter keeps its own classes.
+    const unmet = screen.getByText('Uppercase letter (A–Z)');
+    expect(unmet).toHaveClass('text-gray-500');
+    expect(unmet.closest('[class~="[&_li_span.text-gray-500]:text-violet-200/75"]')).not.toBeNull();
+
+    const [toggle] = screen.getAllByRole('button', { name: 'Show password' });
+    toggle.focus();
+    await user.keyboard('{Enter}');
+    expect(password).toHaveAttribute('type', 'text');
+    expect(toggle).toHaveAccessibleName('Hide password');
+    await user.keyboard(' ');
+    expect(password).toHaveAttribute('type', 'password');
+    expect(toggle).toHaveAccessibleName('Show password');
+    expect(password.value).toBe('samplepass');
+    expect(screen.getByLabelText('Confirm password')).toHaveAttribute('type', 'password');
+    expect(updateUser).not.toHaveBeenCalled();
+  });
+});
+
+describe('Invite contrast and focus (UI-143)', () => {
+  it('uses the raised placeholder, boundary and helper colours and a keyboard outline on submit', async () => {
+    renderInvite();
+    const password = await screen.findByLabelText('Password');
+    const classes = password.className.split(/\s+/);
+    expect(classes).toEqual(expect.arrayContaining(['border-white/[0.36]', 'placeholder:text-violet-200/60', 'focus:border-[#f472b8]', 'focus:ring-[#f472b8]/70', 'focus-visible:border-[#f472b8]', 'focus-visible:ring-[#f472b8]/70']));
+    // The shared Input's faint focus-visible colours are replaced, not stacked.
+    expect(classes).not.toContain('focus-visible:ring-ring/50');
+    expect(classes).not.toContain('focus-visible:border-ring');
+    expect(classes).not.toContain('border-white/12');
+    expect(screen.getByText('This is the account your admin invited.')).toHaveClass('text-violet-200/75');
+    expect(screen.getByRole('button', { name: /Create password & continue/ })).toHaveClass('focus-visible:outline-solid', 'focus-visible:outline-[#f7f3ff]');
+  });
+});

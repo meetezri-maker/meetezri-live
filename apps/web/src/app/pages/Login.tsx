@@ -44,6 +44,7 @@ import { cn } from "@/lib/utils";
 import { BrandLogo } from "../components/BrandLogo";
 import { PublicNav } from "../components/PublicNav";
 import "./auth-scene.css";
+import { AUTH_FOCUS } from "./authFocus";
 
 const loginSchema = z.object({
   email: z.string().email("Invalid email address"),
@@ -130,7 +131,7 @@ function TrustStack({ className, compact }: TrustStackProps) {
             >
               {title}
             </p>
-            <p className="mt-1 text-[13px] leading-relaxed text-violet-200/62">
+            <p className="mt-1 text-[13px] leading-relaxed text-violet-200/75">
               {description}
             </p>
           </div>
@@ -153,7 +154,7 @@ function WelcomeBlock({ className }: WelcomeBlockProps) {
       <p className="solace-login-serif mt-1.5 text-[clamp(1.35rem,2.2vw,1.85rem)] font-medium italic tracking-wide text-[#f472b8] drop-shadow-[0_0_18px_rgba(233,30,99,0.25)]">
         You&apos;re safe here. <span aria-hidden>♡</span>
       </p>
-      <p className="mt-2 max-w-md text-[14px] leading-relaxed text-[#bdb7d6]/90 sm:text-[15px]">
+      <p className="mt-2 max-w-md text-[14px] leading-relaxed text-[#bdb7d6] sm:text-[15px]">
         Log in to continue your wellness journey
       </p>
     </div>
@@ -297,7 +298,7 @@ function LoginAuthPanel({
                         <h2 className="solace-login-serif text-[clamp(1.2rem,2vw,1.5rem)] font-medium leading-tight text-[#faf8fc]">
                         Log In to Solace
                         </h2>
-                        <p className="mt-1 text-[12px] leading-snug text-violet-200/75 sm:text-[13px]">
+                        <p className="mt-1 text-[12px] leading-snug text-violet-200/85 sm:text-[13px]">
                         One step at a time.{" "}
                         <span className="font-medium text-[#f472b8]">We&apos;re here for you.</span>
                         </p>
@@ -308,7 +309,7 @@ function LoginAuthPanel({
                         <button
                         type="button"
                         onClick={handleGoogleLogin}
-                        className="flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-white/12 bg-white/[0.045] text-[13px] font-medium text-white/95 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] transition-[box-shadow,background-color,border-color] hover:border-[#E91E63]/28 hover:bg-white/[0.08] sm:text-[14px]"
+                        className={cn(AUTH_FOCUS, "flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-white/12 bg-white/[0.045] text-[13px] font-medium text-white/95 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] transition-[box-shadow,background-color,border-color] hover:border-[#E91E63]/28 hover:bg-white/[0.08] sm:text-[14px]")}
                         >
                         <svg className="h-5 w-5" viewBox="0 0 24 24" aria-hidden>
                         <path
@@ -333,7 +334,7 @@ function LoginAuthPanel({
                         
                         <div className="my-2.5 flex items-center gap-2.5">
                         <div className="h-px flex-1 bg-gradient-to-r from-transparent via-white/[0.08] to-white/[0.22]" />
-                        <span className="text-[11px] uppercase tracking-[0.22em] text-violet-200/42">
+                        <span className="text-[11px] uppercase tracking-[0.22em] text-violet-200/70">
                         OR
                         </span>
                         <div className="h-px flex-1 bg-gradient-to-l from-transparent via-white/[0.08] to-white/[0.22]" />
@@ -380,7 +381,7 @@ function LoginAuthPanel({
                         </FormLabel>
                         <Link
                         to="/forgot-password"
-                        className="text-[13px] font-medium text-[#f472b8] transition-colors hover:text-[#fbcfe8]"
+                        className={cn(AUTH_FOCUS, "rounded-sm text-[13px] font-medium text-[#f472b8] transition-colors hover:text-[#fbcfe8]")}
                         >
                         Forgot?
                         </Link>
@@ -403,7 +404,7 @@ function LoginAuthPanel({
                         type="button"
                         // UI-004: a 44x40 hit area filling the input's reserved right padding (pr-11); the 18px icon stays 23px from the edge.
                         // The field stays dark in every appearance (auth-scene.css), so one light outline colour fits both.
-                        className="absolute inset-y-0 right-0 z-[1] flex w-11 items-center justify-center rounded-r-xl pr-0.5 text-violet-200/50 transition-colors hover:text-violet-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-violet-200"
+                        className="absolute inset-y-0 right-0 z-[1] flex w-11 items-center justify-center rounded-r-xl pr-0.5 text-violet-200/70 transition-colors hover:text-violet-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-violet-200"
                         onClick={() => setShowPassword((v) => !v)}
                         aria-label={showPassword ? "Hide password" : "Show password"}
                         >
@@ -419,7 +420,7 @@ function LoginAuthPanel({
                         <button
                         type="submit"
                         disabled={isLoading}
-                        className="group relative mt-0.5 flex h-10 w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-[#E91E63] via-[#c026d3] to-[#9C27B0] text-[13px] font-semibold text-white shadow-[0_0_28px_-10px_rgba(233,30,99,0.45),inset_0_1px_0_rgba(255,255,255,0.18)] transition-[transform,box-shadow] duration-300 hover:shadow-[0_0_40px_-6px_rgba(168,85,247,0.38)] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-55 sm:text-[14px]"
+                        className="group relative mt-0.5 flex h-10 w-full items-center justify-center gap-2 overflow-hidden rounded-xl focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-[#f7f3ff] bg-gradient-to-r from-[#E91E63] via-[#c026d3] to-[#9C27B0] text-[13px] font-semibold text-white shadow-[0_0_28px_-10px_rgba(233,30,99,0.45),inset_0_1px_0_rgba(255,255,255,0.18)] transition-[transform,box-shadow] duration-300 hover:shadow-[0_0_40px_-6px_rgba(168,85,247,0.38)] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-55 sm:text-[14px]"
                         >
                         <span className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_30%_0%,rgba(255,255,255,0.28),transparent_55%)] opacity-60 mix-blend-screen" />
                         <span className="relative z-[1] flex items-center gap-2">
@@ -677,18 +678,18 @@ function LoginAuthPanel({
                         ) : null}
                         
                         {loginStep === "credentials" && (
-                        <p className="mt-2 text-center text-[12px] text-violet-200/65 sm:text-[13px]">
+                        <p className="mt-2 text-center text-[12px] text-violet-200/80 sm:text-[13px]">
                         Don&apos;t have an account?{" "}
                         <Link
                         to="/signup"
-                        className="font-medium text-[#f472b8] transition-colors hover:text-[#fbcfe8]"
+                        className={cn(AUTH_FOCUS, "rounded-sm font-medium text-[#f472b8] transition-colors hover:text-[#fbcfe8]")}
                         >
                         Sign up
                         </Link>
                         </p>
                         )}
                         
-      <p className="mt-2.5 text-center text-[9px] leading-snug text-violet-200/42 sm:text-[10px]">
+      <p className="mt-2.5 text-center text-[9px] leading-snug text-violet-200/70 sm:text-[10px]">
         <span className="inline-flex items-start gap-1 text-left">
           <Shield
             size={11}
@@ -698,11 +699,11 @@ function LoginAuthPanel({
           />
           <span>
             By logging in, you agree to our{" "}
-            <Link to="/terms" className="text-[#f472b8]/95 hover:text-[#fbcfe8]">
+            <Link to="/terms" className={cn(AUTH_FOCUS, "rounded-sm text-[#f472b8]/95 hover:text-[#fbcfe8]")}>
               Terms &amp; Conditions
             </Link>{" "}
             and{" "}
-            <Link to="/privacy" className="text-[#f472b8]/95 hover:text-[#fbcfe8]">
+            <Link to="/privacy" className={cn(AUTH_FOCUS, "rounded-sm text-[#f472b8]/95 hover:text-[#fbcfe8]")}>
               Privacy Policy
             </Link>
           </span>
@@ -1028,8 +1029,10 @@ export function Login() {
     }
   };
 
+  // UI-143: the shared <Input> adds `focus-visible:border-ring` / `ring-ring/50`, which follow `focus:` in the cascade and drew a
+  // 1.4:1 ring on this dark card; naming the colours under `focus-visible:` lets cn() replace them on this page only.
   const glassInput =
-    "h-10 w-full rounded-xl border border-white/12 bg-white/[0.045] pl-9 pr-3 text-[13px] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] outline-none transition-[box-shadow,border-color] placeholder:text-violet-200/35 focus:border-[#E91E63]/45 focus:ring-2 focus:ring-[#E91E63]/28 sm:pl-10 sm:text-[14px]";
+    "h-10 w-full rounded-xl border border-white/[0.36] bg-white/[0.045] pl-9 pr-3 text-[13px] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] outline-none transition-[box-shadow,border-color] placeholder:text-violet-200/60 focus:border-[#f472b8] focus:ring-2 focus:ring-[#f472b8]/70 focus-visible:border-[#f472b8] focus-visible:ring-[#f472b8]/70 sm:pl-10 sm:text-[14px]";
 
   return (
     // The id scopes auth-scene.css (shared with Signup), which keeps this dark photographic scene readable under saved Light Appearance.
