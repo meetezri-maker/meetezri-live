@@ -771,17 +771,19 @@ describe("How It Works layout", () => {
     ).toBe(false);
   });
 
-  describe("below 1024px", () => {
-    it("clears the floating navigation in flow, and only below 1024px", () => {
-      const rule =
-        /@media \(max-width: 1023px\) \{\s*\.solace-home \.home-pin--how-it-works > \.home-pin-stage \{\s*padding-top: calc\(var\(--home-header-clearance\) \+ 8px\);\s*\}\s*\}/;
-      expect(homeCss).toMatch(rule);
-      // The pinned rules keep their own padding at every width.
-      expect(block()).toContain("padding-block: var(--home-header-clearance) 16px;");
-      // No other section's stage is touched.
-      expect(homeCss.match(/padding-top: calc\(var\(--home-header-clearance\)/g)).toHaveLength(1);
-    });
+  it("clears the floating navigation in flow at every width", () => {
+    // Top level, straight after its comment: no media query limits it to a width range.
+    const rule =
+      /\*\/\s*\.solace-home \.home-pin--how-it-works > \.home-pin-stage \{\s*padding-top: calc\(var\(--home-header-clearance\) \+ 8px\);\s*\}/;
+    expect(homeCss).toMatch(rule);
+    expect(homeCss).not.toMatch(/@media \([^)]*\) \{\s*\.solace-home \.home-pin--how-it-works > \.home-pin-stage \{\s*padding-top/);
+    // The pinned rules keep their own padding at every width.
+    expect(block()).toContain("padding-block: var(--home-header-clearance) 16px;");
+    // No other section's stage is touched.
+    expect(homeCss.match(/padding-top: calc\(var\(--home-header-clearance\)/g)).toHaveLength(1);
+  });
 
+  describe("below 1024px", () => {
     /** Measured in the browser with fonts loaded. */
     const compact = {
       "390 default": { clearance: 76, header: 140.5, stepper: 125.3, box: 400, card: 368 },

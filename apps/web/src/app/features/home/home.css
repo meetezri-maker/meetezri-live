@@ -80,14 +80,12 @@
 }
 
 /*
- * How It Works stacked below 1024px: the section's heading clears the floating navigation by at
+ * How It Works stacked, at every width: the section's heading clears the floating navigation by at
  * least 8px when the section sits at the top of the viewport, as a native anchor jump leaves it.
  * The pinned rules set their own padding and win on specificity, so this applies only in flow.
  */
-@media (max-width: 1023px) {
-  .solace-home .home-pin--how-it-works > .home-pin-stage {
-    padding-top: calc(var(--home-header-clearance) + 8px);
-  }
+.solace-home .home-pin--how-it-works > .home-pin-stage {
+  padding-top: calc(var(--home-header-clearance) + 8px);
 }
 
 .solace-home .home-pinned-only {
