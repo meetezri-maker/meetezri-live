@@ -1,3 +1,5 @@
+import { APP_REDUCED_MOTION_CLASSES } from "./layoutModes";
+
 /** Every in-page anchor the homepage exposes, in page order. */
 export const HOME_SECTION_IDS = [
   "hero",
@@ -13,8 +15,14 @@ export const HOME_SECTION_IDS = [
 
 export type HomeSectionId = (typeof HOME_SECTION_IDS)[number];
 
+/**
+ * Whether a scroll should jump instead of animating: the OS asks for reduced motion, or an in-app
+ * motion setting is on. Read on every call, so a setting changed without a reload takes effect.
+ */
 function prefersReducedMotion(): boolean {
-  return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return true;
+  const root = document.documentElement;
+  return APP_REDUCED_MOTION_CLASSES.some((name) => root.classList.contains(name));
 }
 
 /**
