@@ -229,8 +229,11 @@ export const ROMY_LIVE_PRESENCE = {
    * aperture by ~0.1 mm per 0.2).
    */
   roundedCornerCut: 0.8,
-  /** How long the corner lift takes to come back after a rounded vowel. */
-  roundedReleaseSeconds: 0.2,
+  /**
+   * How long the corner lift takes to come back after a rounded vowel. Long
+   * enough that nearby rounded vowels share one dip instead of pumping per vowel.
+   */
+  roundedReleaseSeconds: 0.35,
   /** A neutral sentence lets the previous feeling relax over this long instead of resetting. */
   carryRelaxSeconds: 1.6,
   /** After empathy or sadness, positive reactions stay gentler for this long. */
@@ -262,8 +265,10 @@ export const ROMY_LIVE_REGION_TIMING = {
   mouthReturn: 0.3,
   /** Resting lid between states. */
   restLid: 0.18,
-  /** Mouth corners moving between their speaking and resting emotional shape. */
+  /** Mouth corners moving from their resting to their speaking emotional shape. */
   speechCorners: 0.12,
+  /** ...and back when audio stops: slower, so the expression settles instead of deflating. */
+  speechCornersRelease: 0.4,
 };
 
 type Region = "brow" | "lid" | "cheek" | "mouth" | "head";
@@ -324,25 +329,29 @@ export const ROMY_LIVE_EXPRESSIONS: Record<Hyper3dLiveAffect, Expression> = {
     lid: 0,
   },
   happy: {
+    // Happiness is carried by the whole face (cheeks and lower lids); the
+    // corners stay moderate while talking so they interfere less with articulation.
     face: {
-      cheekSquintLeft: 0.5, cheekSquintRight: 0.5, eyeSquintLeft: 0.16, eyeSquintRight: 0.16,
-      browInnerUp: 0.06, browOuterUpLeft: 0.16, browOuterUpRight: 0.16,
+      cheekSquintLeft: 0.62, cheekSquintRight: 0.62, eyeSquintLeft: 0.2, eyeSquintRight: 0.2,
+      browInnerUp: 0.06, browOuterUpLeft: 0.18, browOuterUpRight: 0.18,
     },
-    mouth: { ...both("mouthSmile", 0.55), ...both("mouthDimple", 0.14) },
-    speech: { ...both("mouthSmile", 0.42), ...both("mouthDimple", 0.08) },
+    mouth: { ...both("mouthSmile", 0.5), ...both("mouthDimple", 0.14) },
+    speech: { ...both("mouthSmile", 0.28), ...both("mouthDimple", 0.1) },
     head: { pitch: -1.0, yaw: 0, roll: 2.2 },
     lid: 0,
   },
   excited: {
+    // Excitement is told apart from happiness by raised brows, wider eyes and a
+    // livelier head, not by a bigger mouth: corners only slightly above happy.
     face: {
-      cheekSquintLeft: 0.52, cheekSquintRight: 0.52, eyeSquintLeft: 0.08, eyeSquintRight: 0.08,
-      browInnerUp: 0.18, browOuterUpLeft: 0.32, browOuterUpRight: 0.32, eyeWideLeft: 0.1, eyeWideRight: 0.1,
+      cheekSquintLeft: 0.58, cheekSquintRight: 0.58, eyeSquintLeft: 0.06, eyeSquintRight: 0.06,
+      browInnerUp: 0.26, browOuterUpLeft: 0.42, browOuterUpRight: 0.42, eyeWideLeft: 0.16, eyeWideRight: 0.16,
     },
-    mouth: { ...both("mouthSmile", 0.62), ...both("mouthDimple", 0.12) },
-    speech: { ...both("mouthSmile", 0.5), ...both("mouthDimple", 0.08) },
-    head: { pitch: -1.6, yaw: 0, roll: 1.2 },
-    lid: -0.02,
-    headGain: 1.18,
+    mouth: { ...both("mouthSmile", 0.6), ...both("mouthDimple", 0.12) },
+    speech: { ...both("mouthSmile", 0.32), ...both("mouthDimple", 0.1) },
+    head: { pitch: -2.0, yaw: 0, roll: 1.2 },
+    lid: -0.03,
+    headGain: 1.3,
   },
   concerned: {
     // Empathy: compassionate, not distressed — oblique brows, soft eyes, relaxed mouth.
@@ -670,7 +679,7 @@ export class Hyper3dLivePresence {
     // (corners only), eased between the two so speech onset and end never pop.
     // Rounded vowels keep their rounding (the lift yields as production rounds);
     // in sad or empathic moments production's own incidental smiles are damped.
-    const speechMix = this.speechMix.step(audible ? 1 : 0, T.speechCorners, dt);
+    const speechMix = this.speechMix.step(audible ? 1 : 0, audible ? T.speechCorners : T.speechCornersRelease, dt);
     // The lift yields the instant a vowel rounds (protecting the rounding) but
     // returns gradually, so it does not pump with every rounded phoneme.
     const rounding = Math.max(pose.mouthFunnel ?? 0, pose.mouthPucker ?? 0);

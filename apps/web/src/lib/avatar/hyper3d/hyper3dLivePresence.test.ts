@@ -404,8 +404,9 @@ describe("Romy live presence — distinguishable emotions while speaking", () =>
     expect(turn.warm).toBeGreaterThan(turn.neutral);
     expect(turn.neutral).toBeGreaterThan(turn.concerned - 1e-9);
     expect(turn.concerned).toBeGreaterThan(turn.sad);
-    // Happiness is clearly visible over neutral talking (~1 mm+ of corner lift)…
-    expect(turn.happy - turn.neutral).toBeGreaterThan(0.9);
+    // Happiness is visible over neutral talking in the corners (moderate, ~0.75 mm;
+    // the cheeks and lower lids carry the rest — see the whole-face test below)…
+    expect(turn.happy - turn.neutral).toBeGreaterThan(0.6);
     // …neutral is relaxed, neither downturned nor a permanent smile…
     expect(turn.neutral).toBeGreaterThan(0);
     expect(turn.neutral).toBeLessThan(0.25);
@@ -426,10 +427,23 @@ describe("Romy live presence — distinguishable emotions while speaking", () =>
   it("brightens the eyes for excitement without a stare", () => {
     const excited = speak(FIXTURES.excited).find((f) => f.t > 4)!.out;
     const happy = speak(FIXTURES.happy).find((f) => f.t > 4)!.out;
-    expect(excited.browOuterUpLeft ?? 0).toBeGreaterThan((happy.browOuterUpLeft ?? 0) + 0.1);
+    expect(excited.browOuterUpLeft ?? 0).toBeGreaterThan((happy.browOuterUpLeft ?? 0) + 0.15);
     expect(excited.eyeWideLeft ?? 0).toBeGreaterThan(0);
-    expect(excited.eyeWideLeft ?? 0).toBeLessThan(0.12);
+    expect(excited.eyeWideLeft ?? 0).toBeLessThan(0.15);
     expect(excited.eyeSquintLeft ?? 0).toBeLessThan(happy.eyeSquintLeft ?? 0);
+  });
+
+  it("carries positive emotion across the whole face, not only the mouth corners", () => {
+    const at4 = (text: string) => speak(text).find((f) => f.t > 4)!.out;
+    const happy = at4(FIXTURES.happy);
+    const excited = at4(FIXTURES.excited);
+    const warm = at4(FIXTURES.warm);
+    // Happiness: cheeks and lower lids clearly above warmth while talking.
+    expect(happy.cheekSquintLeft ?? 0).toBeGreaterThan((warm.cheekSquintLeft ?? 0) + 0.1);
+    expect(happy.eyeSquintLeft ?? 0).toBeGreaterThan(warm.eyeSquintLeft ?? 0);
+    // Excitement is told apart by the upper face, not by a much bigger smile.
+    expect(excited.browInnerUp ?? 0).toBeGreaterThan((happy.browInnerUp ?? 0) + 0.1);
+    expect((excited.mouthSmileLeft ?? 0) - (happy.mouthSmileLeft ?? 0)).toBeLessThan(0.08);
   });
 
   it("livens the speaking head a little for excitement and calms it for sadness", () => {
