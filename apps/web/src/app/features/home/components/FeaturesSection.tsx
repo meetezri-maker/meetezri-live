@@ -185,9 +185,9 @@ type FeaturesGeometry = FeaturesStageMetrics & {
 };
 
 /**
- * Sizes the ≥1280px arc-and-bubble stage to the viewport. Measures the section heading (so web
+ * Sizes the ≥1200px arc-and-bubble stage to the viewport. Measures the section heading (so web
  * fonts and the line-height setting count) and places the bubbles in the room left. `null` while
- * the Features pin query does not match at ≥1280px (server, first render, narrower viewports and
+ * the Features pin query does not match at ≥1200px (server, first render, narrower viewports and
  * the other layouts keep their markup unchanged).
  *
  * The heading is laid out the same in both layouts, so switching to flow when the bubbles do not
@@ -459,7 +459,7 @@ export default function FeaturesSection() {
   const geometry = useFeaturesGeometry(sectionRef, headingStartRef, headingEndRef);
   const bubbleLayout = geometry?.layout ?? null;
   /* The same three conditions gate the pin in home.css: the pin query, no in-app reduced
-     motion, and (≥1280px) the bubbles fitting. */
+     motion, and (≥1200px) the bubbles fitting. */
   const doesNotFit = geometry !== null && bubbleLayout === null;
   const pinned = usePinned("features") && !reduce && !doesNotFit;
 
@@ -569,7 +569,7 @@ export default function FeaturesSection() {
         {/* Pinned layout: one feature at a time, stepped by the page scroll. */}
         <div className="home-pinned-only flex w-full flex-col items-center">
         {/* ───── D-Shaped 180-Degree Arc Controller with 5 Milestone Points ───── */}
-        <div className="home-features-arc relative mt-8 xl:mt-12 mb-3 h-[170px] w-[min(620px,94vw)] sm:h-[130px]">
+        <div className="home-features-arc relative mt-8 min-[75rem]:mt-12 mb-3 h-[170px] w-[min(620px,94vw)] sm:h-[130px]">
           {/* Central Glowing Sphere & Pointer Ring */}
           <div className="absolute left-1/2 bottom-[-20px] -translate-x-1/2">
             {/* Halo */}
@@ -731,7 +731,7 @@ export default function FeaturesSection() {
 
         {/* ───── Stage: Freely-scattered Bubble Clusters & Central Screen ───── */}
         <div
-          className="relative mt-1 flex w-full max-w-[1520px] flex-col xl:flex-row xl:h-[500px] items-center justify-between px-2 sm:px-4"
+          className="relative mt-1 flex w-full max-w-[1520px] flex-col min-[75rem]:flex-row min-[75rem]:h-[500px] items-center justify-between px-2 sm:px-4"
           style={bubbleLayout ? { height: geometry!.rowHeight } : undefined}
         >
           <BubbleCluster
@@ -744,7 +744,7 @@ export default function FeaturesSection() {
 
           {/* Central Screen Frame */}
           <div
-            className="relative z-10 mx-auto w-full max-w-[560px] lg:max-w-[610px] mt-4 xl:mt-8 rounded-[22px] bg-[#0b0b14] p-2 shadow-[0px_32px_80px_rgba(20,10,40,0.32)] shrink"
+            className="relative z-10 mx-auto w-full max-w-[560px] lg:max-w-[610px] mt-4 min-[75rem]:mt-8 rounded-[22px] bg-[#0b0b14] p-2 shadow-[0px_32px_80px_rgba(20,10,40,0.32)] shrink"
             style={bubbleLayout ? { maxWidth: geometry!.screenMaxWidth } : undefined}
           >
             <div className="relative aspect-[16/10] w-full overflow-hidden rounded-[16px]">
@@ -772,9 +772,9 @@ export default function FeaturesSection() {
             </div>
           </div>
 
-          {/* Below xl the bubble clusters do not fit beside the screen, so all of the active
+          {/* Below 1200px the bubble clusters do not fit beside the screen, so all of the active
               feature's highlights render as a compact list underneath it instead. */}
-          <HighlightPills feature={FEATURES[activeIdx]} className="mt-5 max-w-[560px] xl:hidden" />
+          <HighlightPills feature={FEATURES[activeIdx]} className="mt-5 max-w-[560px] min-[75rem]:hidden" />
 
           <BubbleCluster
             side="right"
@@ -831,7 +831,7 @@ export default function FeaturesSection() {
 }
 
 /**
- * One side's floating highlight bubbles (≥1280px, pinned). Renders the designer positions until
+ * One side's floating highlight bubbles (≥1200px, pinned). Renders the designer positions until
  * the section has measured itself, then the placements sized to the viewport.
  */
 function BubbleCluster({
@@ -849,7 +849,7 @@ function BubbleCluster({
 }) {
   return (
     <div
-      className="relative z-20 hidden xl:block w-[clamp(300px,26vw,440px)] h-[490px] shrink-0"
+      className="relative z-20 hidden min-[75rem]:block w-[clamp(300px,26vw,440px)] h-[490px] shrink-0"
       style={height !== undefined ? { height } : undefined}
     >
       {FEATURES.map((feat, fIdx) => {
@@ -903,7 +903,7 @@ function BubbleCluster({
   );
 }
 
-/** Every highlight of one feature, as the compact pill list used below xl and in flow. */
+/** Every highlight of one feature, as the compact pill list used below 1200px and in flow. */
 function HighlightPills({ feature, className = "" }: { feature: Feature; className?: string }) {
   const items = [...feature.leftUp, ...feature.leftDown, ...feature.rightUp, ...feature.rightDown];
   return (

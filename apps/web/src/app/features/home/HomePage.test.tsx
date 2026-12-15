@@ -416,13 +416,32 @@ describe("Features layout queries", () => {
     );
   });
 
-  it("changes only the ≥1280px Features branch; phone, tablet and 1024–1279px stay as they were", () => {
+  it("gives every width from 1200px the desktop branch; phone, tablet and 1024–1199px keep their own", () => {
     expect(PIN_QUERIES.features.split(", ")).toEqual([
       "(prefers-reduced-motion: no-preference) and (max-width: 639px) and (min-height: 1090px)",
       "(prefers-reduced-motion: no-preference) and (min-width: 640px) and (max-width: 1023px) and (min-height: 1045px)",
-      "(prefers-reduced-motion: no-preference) and (min-width: 1024px) and (max-width: 1279px) and (min-height: 1090px)",
-      "(prefers-reduced-motion: no-preference) and (min-width: 1280px) and (min-height: 708px)",
+      "(prefers-reduced-motion: no-preference) and (min-width: 1024px) and (max-width: 1199px) and (min-height: 1090px)",
+      "(prefers-reduced-motion: no-preference) and (min-width: 1200px) and (min-height: 708px)",
     ]);
+  });
+
+  it("starts the desktop layout at one width in the pin query, the placement maths, the CSS and the classes", () => {
+    const width = FEATURES_STAGE.minWidth;
+    expect(width).toBe(1200);
+    expect(PIN_QUERIES.features).toContain(`(max-width: ${width - 1}px)`);
+    expect(PIN_QUERIES.features).toContain(`(min-width: ${width}px)`);
+    expect(homeCss).toContain(`@media (min-width: ${width}px) {\n  .solace-home .home-features-arc {`);
+    expect(homeCss).toContain(
+      `@media (min-width: ${width}px) and (max-height: 899px) {\n  .solace-home .home-features-heading-break {`,
+    );
+    // The bubbles, the row and the pill list swap at that width too, not at Tailwind's xl (1280px).
+    const { container } = renderHome();
+    const classes = [...container.querySelectorAll("#features .home-pinned-only [class]")]
+      .flatMap((el) => [...el.classList]);
+    for (const name of ["block", "flex-row", "h-[500px]", "mt-8", "hidden"]) {
+      expect(classes).toContain(`min-[${width / 16}rem]:${name}`);
+    }
+    expect(classes.filter((name) => name.startsWith("xl:"))).toEqual([]);
   });
 
   it("guards every Features pin rule with the in-app motion classes and the fit fallback, and no other section", () => {
@@ -489,6 +508,9 @@ describe("Features bubble placement", () => {
     [1536, 864, 1.5], [1536, 864, 1.9],
     [1920, 955, 1.5], [1920, 955, 1.9],
     [1920, 1080, 1.5], [1920, 1080, 1.9],
+    [1200, 708, 1.5], [1200, 725, 1.9],
+    [1240, 708, 1.5], [1240, 725, 1.9],
+    [1279, 708, 1.5], [1279, 725, 1.9],
     [1280, 708, 1.5], [1280, 725, 1.9],
     [2560, 1440, 1.5],
   ];
@@ -521,29 +543,29 @@ describe("Features bubble placement", () => {
     });
   }
 
-  /** The shortest viewport height (at 1280px wide) where the bubbles fit at `lineHeight`. */
+  /** The shortest viewport height (at 1200px wide) where the bubbles fit at `lineHeight`. */
   const shortestFit = (lineHeight: number) => {
     for (let height = 600; height <= 900; height++) {
-      if (layoutAt(1280, height, lineHeight).layout) return height;
+      if (layoutAt(FEATURES_STAGE.minWidth, height, lineHeight).layout) return height;
     }
     return Infinity;
   };
 
   it("pins from exactly the height where the default line height fits", () => {
-    const pinFrom = Number(PIN_QUERIES.features.match(/\(min-width: 1280px\) and \(min-height: (\d+)px\)/)![1]);
+    const pinFrom = Number(PIN_QUERIES.features.match(/\(min-width: 1200px\) and \(min-height: (\d+)px\)/)![1]);
     expect(pinFrom).toBe(shortestFit(1.5));
     // Wider viewports do not need more height.
-    for (const width of [1366, 1440, 1536, 1920]) {
+    for (const width of [1240, 1280, 1366, 1440, 1536, 1920]) {
       expect(layoutAt(width, pinFrom, 1.5).layout, `${width}px`).not.toBeNull();
     }
   });
 
   it("falls back (no layout) where the loose line height leaves too little room", () => {
-    const pinFrom = Number(PIN_QUERIES.features.match(/\(min-width: 1280px\) and \(min-height: (\d+)px\)/)![1]);
+    const pinFrom = Number(PIN_QUERIES.features.match(/\(min-width: 1200px\) and \(min-height: (\d+)px\)/)![1]);
     const loose = shortestFit(1.9);
     expect(loose).toBeGreaterThan(pinFrom);
-    expect(layoutAt(1280, loose - 1, 1.9).layout).toBeNull();
-    expect(layoutAt(1280, loose, 1.9).layout).not.toBeNull();
+    expect(layoutAt(FEATURES_STAGE.minWidth, loose - 1, 1.9).layout).toBeNull();
+    expect(layoutAt(FEATURES_STAGE.minWidth, loose, 1.9).layout).not.toBeNull();
     console.info(`Features pins from ${pinFrom}px (default line height); loose line height fits from ${loose}px.`);
   });
 });
@@ -649,10 +671,10 @@ describe("Features section behaviour", () => {
     }
   });
 
-  it("places sized bubbles at ≥1280px, and hands over to the flow layout where they cannot fit", async () => {
+  it("places sized bubbles at ≥1200px, and hands over to the flow layout where they cannot fit", async () => {
     const restore = mockMatchMedia((q) => q === PIN_QUERIES.features);
     try {
-      setViewport(1366, 768);
+      setViewport(1200, 768);
       const { container, unmount } = renderHome();
       const section = container.querySelector<HTMLElement>("#features")!;
       await waitFor(() => {

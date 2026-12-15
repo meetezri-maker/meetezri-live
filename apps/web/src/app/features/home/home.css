@@ -95,9 +95,9 @@
 /*
  * Features also stays in flow when an in-app motion setting is on (`reduced-motion`,
  * `appearance-no-animations`; see APP_REDUCED_MOTION_CLASSES), and when the section has measured
- * that its bubbles do not fit (`data-features-fit="none"`, set only at ≥1280px wide).
+ * that its bubbles do not fit (`data-features-fit="none"`, set only at ≥1200px wide).
  */
-@media (prefers-reduced-motion: no-preference) and (max-width: 639px) and (min-height: 1090px), (prefers-reduced-motion: no-preference) and (min-width: 640px) and (max-width: 1023px) and (min-height: 1045px), (prefers-reduced-motion: no-preference) and (min-width: 1024px) and (max-width: 1279px) and (min-height: 1090px), (prefers-reduced-motion: no-preference) and (min-width: 1280px) and (min-height: 708px) {
+@media (prefers-reduced-motion: no-preference) and (max-width: 639px) and (min-height: 1090px), (prefers-reduced-motion: no-preference) and (min-width: 640px) and (max-width: 1023px) and (min-height: 1045px), (prefers-reduced-motion: no-preference) and (min-width: 1024px) and (max-width: 1199px) and (min-height: 1090px), (prefers-reduced-motion: no-preference) and (min-width: 1200px) and (min-height: 708px) {
   :root:not(.reduced-motion):not(.appearance-no-animations) .solace-home .home-pin--features:not([data-features-fit="none"]) {
     height: 650vh;
   }
@@ -117,19 +117,19 @@
 }
 
 /*
- * Features at ≥1280px: the arc shrinks with the viewport height so the bubbles keep their room.
+ * Features at ≥1200px: the arc shrinks with the viewport height so the bubbles keep their room.
  * Must match FEATURES_STAGE in layoutModes.ts. Below 900px tall the heading sits on one line
  * ("Highlighted Features", the space is in the markup) in both layouts, so the heading the
  * section measures is the one either layout shows.
  */
-@media (min-width: 1280px) {
+@media (min-width: 1200px) {
   .solace-home .home-features-arc {
     height: clamp(96px, 12vh, 130px);
     margin-top: clamp(28px, 4.5vh, 48px);
   }
 }
 
-@media (min-width: 1280px) and (max-height: 899px) {
+@media (min-width: 1200px) and (max-height: 899px) {
   .solace-home .home-features-heading-break {
     display: none;
   }

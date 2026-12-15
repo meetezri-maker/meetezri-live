@@ -13,14 +13,14 @@ import { useEffect, useState } from "react";
  * (so the server-rendered page and the hydrated page agree). `HomePage.test.tsx` checks the two
  * copies stay identical.
  *
- * Features at ≥1280px wide pins from 708px tall: the shortest viewport where the arc and all eight
+ * Features at ≥1200px wide pins from 708px tall: the shortest viewport where the arc and all eight
  * bubbles fit with their full float clearance at the default line height. Taller headings (the
  * loose line-height setting, a late font) can still need more; the section then measures itself
  * and falls back to flow (`data-features-fit="none"`, see `placeFeatureBubbles`).
  */
 export const PIN_QUERIES = {
   features:
-    "(prefers-reduced-motion: no-preference) and (max-width: 639px) and (min-height: 1090px), (prefers-reduced-motion: no-preference) and (min-width: 640px) and (max-width: 1023px) and (min-height: 1045px), (prefers-reduced-motion: no-preference) and (min-width: 1024px) and (max-width: 1279px) and (min-height: 1090px), (prefers-reduced-motion: no-preference) and (min-width: 1280px) and (min-height: 708px)",
+    "(prefers-reduced-motion: no-preference) and (max-width: 639px) and (min-height: 1090px), (prefers-reduced-motion: no-preference) and (min-width: 640px) and (max-width: 1023px) and (min-height: 1045px), (prefers-reduced-motion: no-preference) and (min-width: 1024px) and (max-width: 1199px) and (min-height: 1090px), (prefers-reduced-motion: no-preference) and (min-width: 1200px) and (min-height: 708px)",
   howItWorks:
     "(prefers-reduced-motion: no-preference) and (max-width: 639px) and (min-height: 840px), (prefers-reduced-motion: no-preference) and (min-width: 640px) and (max-width: 1023px) and (min-height: 945px), (prefers-reduced-motion: no-preference) and (min-width: 1024px) and (min-height: 725px)",
   moments:
@@ -219,12 +219,14 @@ export const FEATURES_BUBBLE = {
 } as const;
 
 /**
- * Desktop stage sizing for the arc-and-bubble layout (viewport ≥ 1280px wide). The arc and
+ * Desktop stage sizing for the arc-and-bubble layout (viewport ≥ 1200px wide). The arc and
  * cluster values must match `.home-features-arc` in `home.css` and the cluster width class in
- * `FeaturesSection.tsx`.
+ * `FeaturesSection.tsx`. `minWidth` must match the last two `PIN_QUERIES.features` branches, the
+ * Features rules in `home.css`, and the `min-[75rem]:` classes in `FeaturesSection.tsx` (75rem is
+ * 1200px; in rem so Tailwind orders them after its own rem breakpoints).
  */
 export const FEATURES_STAGE = {
-  minWidth: 1280,
+  minWidth: 1200,
   /** Arc controller height: clamp(96px, 12vh, 130px). */
   arcMin: 96,
   arcVh: 0.12,
@@ -243,7 +245,7 @@ export const FEATURES_STAGE = {
   clusterMinWidth: 300,
   clusterVw: 0.26,
   clusterMaxWidth: 440,
-  /** Screen frame: max width, top margin (xl:mt-8), frame padding (p-2 on both sides). */
+  /** Screen frame: max width, top margin (mt-8), frame padding (p-2 on both sides). */
   screenMaxWidth: 610,
   screenTop: 32,
   screenFrame: 16,
