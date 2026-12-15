@@ -796,6 +796,7 @@ export function createHyper3dEngineFactory(live: Hyper3dLiveInputs): Hyper3dEngi
             isThinking: context.conversation.isThinking,
             sentenceText: active?.placed.text ?? null,
             sentenceIndex: active?.placed.index ?? null,
+            sentenceSentiment: active?.placed.sentiment,
             turnId: planningTurnId,
           });
           finalPose = presented.pose;

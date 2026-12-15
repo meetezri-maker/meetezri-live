@@ -4,10 +4,12 @@ import {
   HYPER3D_LIVE_PRESENCE_FLAG,
   HYPER3D_LIVE_PRESENCE_SPEECH_PROTECTED,
   Hyper3dLivePresence,
+  ROMY_LIVE_CORNER_CHANNELS,
   ROMY_LIVE_EXPRESSIONS,
   ROMY_LIVE_PRESENCE,
   chooseRomyLiveAffect,
   isHyper3dLivePresenceEnabled,
+  type Hyper3dLiveAffect,
   type Hyper3dLivePhase,
 } from "./hyper3dLivePresence";
 import { EXPRESSIONS_B3, PRESENCE_B3 } from "./hyper3dPresenceReview";
@@ -99,9 +101,14 @@ describe("Romy live presence — flag and isolation", () => {
     ] as const) {
       expect(ROMY_LIVE_PRESENCE[key], key).toEqual(PRESENCE_B3[key]);
     }
-    for (const affect of ["neutral", "warm", "concerned", "thoughtful", "reflective"] as const) {
-      expect(ROMY_LIVE_EXPRESSIONS[affect], affect).toEqual(EXPRESSIONS_B3[affect]);
+    // Approved B3 shapes stay; empathy (concerned) was deliberately softened so
+    // that it no longer reads as sadness (no frown), which now has its own profile.
+    for (const affect of ["neutral", "warm", "thoughtful", "reflective"] as const) {
+      const { face, mouth, head, lid } = ROMY_LIVE_EXPRESSIONS[affect];
+      expect({ face, mouth, head, lid }, affect).toEqual(EXPRESSIONS_B3[affect]);
     }
+    expect(ROMY_LIVE_EXPRESSIONS.concerned.mouth.mouthFrownLeft ?? 0).toBe(0);
+    expect(ROMY_LIVE_EXPRESSIONS.concerned.face.browInnerUp).toBeGreaterThan(0.4);
   });
 
   it("reset leaves nothing from a previous session", () => {
@@ -270,14 +277,17 @@ describe("Romy live presence — emotion", () => {
     expect(at(17.5).pose.cheekSquintLeft ?? 0).toBeLessThan(0.42 * 0.75);
   });
 
-  it("lets a neutral sentence continue the current feeling instead of resetting the face", () => {
+  it("lets a neutral sentence relax the current feeling gradually instead of resetting or holding it", () => {
     const frames = drive([
       { state: "listening", dur: 2 },
       { state: "speaking", dur: 2.5, text: SORRY, index: 0 },
-      { state: "speaking", dur: 2.5, text: PLAIN, index: 1 },
+      { state: "speaking", dur: 4, text: PLAIN, index: 1 },
     ]);
-    const end = frames[frames.length - 1];
-    expect(end.pose.browInnerUp ?? 0).toBeGreaterThan(0.2);
+    const at = (t: number) => frames.reduce((best, f) => (Math.abs(f.t - t) < Math.abs(best.t - t) ? f : best));
+    // No reset at the boundary…
+    expect(at(5).pose.browInnerUp ?? 0).toBeGreaterThan(0.2);
+    // …but the neutral sentence does not keep empathy on her face to its end.
+    expect(at(8.4).pose.browInnerUp ?? 0).toBeLessThan(0.15);
   });
 
   it("relaxes the expression gradually after speaking rather than vanishing", () => {
@@ -300,11 +310,12 @@ describe("Romy live presence — articulation", () => {
     for (const f of frames) {
       if (f.seg.state !== "speaking") continue;
       for (const name of HYPER3D_LIVE_PRESENCE_SPEECH_PROTECTED) {
-        if (name === "mouthSmileLeft" || name === "mouthSmileRight") continue;
+        if (ROMY_LIVE_CORNER_CHANNELS.has(name)) continue;
         expect(f.pose[name] ?? 0, name).toBe(f.input[name] ?? 0);
       }
-      // The warm gain only scales what production let through, never above 1.4x.
-      expect(f.pose.mouthSmileLeft ?? 0).toBeLessThanOrEqual((f.input.mouthSmileLeft ?? 0) * 1.4 + 1e-9);
+      // Corners: production articulation plus a bounded emotional shape.
+      expect(f.pose.mouthSmileLeft ?? 0).toBeLessThanOrEqual((f.input.mouthSmileLeft ?? 0) + 0.55);
+      expect(f.pose.mouthFrownLeft ?? 0).toBeLessThanOrEqual(0.2);
       checked += 1;
     }
     expect(checked).toBeGreaterThan(400);
@@ -318,5 +329,211 @@ describe("Romy live presence — articulation", () => {
     const first = frames.find((f) => f.seg.state === "speaking")!;
     expect(first.pose.jawOpen).toBe(first.input.jawOpen);
     expect(first.pose.mouthClose).toBe(first.input.mouthClose);
+  });
+});
+
+/** Corner height relative to the lip line, mm per unit, measured on Romy's face mesh. */
+const TURN_MM: Record<string, number> = {
+  mouthSmileLeft: 1.42, mouthSmileRight: 1.42, mouthDimpleLeft: 0.505, mouthDimpleRight: 0.505,
+  mouthFrownLeft: -0.74, mouthFrownRight: -0.74,
+};
+const cornerTurn = (pose: BlendshapePose) => Object.entries(TURN_MM).reduce((sum, [n, k]) => sum + (pose[n] ?? 0) * k, 0);
+
+/** An unrounded articulation frame (no funnel/pucker) so corners show the emotion alone. */
+const openSpeech = (t: number): BlendshapePose => ({
+  jawOpen: 0.15 + 0.1 * Math.sin(t * 9), mouthClose: 0.05 + 0.05 * Math.max(0, Math.sin(t * 7)), mouthSmileLeft: 0.02, mouthSmileRight: 0.02,
+  mouthStretchLeft: 0.1, mouthStretchRight: 0.1, eyeBlinkLeft: 0.17, eyeBlinkRight: 0.17,
+});
+
+function speak(text: string, pose: (t: number) => BlendshapePose = openSpeech, sentiment?: unknown) {
+  const layer = new Hyper3dLivePresence(7);
+  const frames: { t: number; input: BlendshapePose; out: BlendshapePose; affect: Hyper3dLiveAffect }[] = [];
+  for (let t = 0; t < 5; t += 1 / 60) {
+    const speaking = t >= 1.5;
+    const input = speaking ? pose(t) : restPose();
+    const r = layer.apply(input, head(), {
+      elapsedSeconds: t, deltaSeconds: 1 / 60, isSpeaking: speaking, isListening: !speaking, isThinking: false,
+      sentenceText: speaking ? text : null, sentenceIndex: speaking ? 0 : null, sentenceSentiment: sentiment, turnId: 1,
+    });
+    frames.push({ t, input, out: r.pose, affect: layer.snapshot().affect });
+  }
+  return frames;
+}
+const meanTurn = (frames: ReturnType<typeof speak>) => {
+  const late = frames.filter((f) => f.t > 3 && f.t < 5);
+  return late.reduce((s, f) => s + cornerTurn(f.out), 0) / late.length;
+};
+
+describe("Romy live presence — distinguishable emotions while speaking", () => {
+  const FIXTURES: Record<string, string> = {
+    neutral: "We can pick this up again on Monday.",
+    warm: "I believe things can get better for you.",
+    happy: "That is wonderful news, congratulations!",
+    excited: "Wow, you got the job, that is amazing!",
+    concerned: "That sounds really hard, and your feelings make sense.",
+    sad: "I am so sad to hear that your dog passed away.",
+  };
+
+  it("selects happiness, excitement, empathy and sadness from the sentence", () => {
+    for (const [affect, text] of Object.entries(FIXTURES)) expect(chooseRomyLiveAffect(text).affect, text).toBe(affect);
+    expect(chooseRomyLiveAffect("I can't wait to hear all about it!").affect).toBe("excited");
+    expect(chooseRomyLiveAffect("I am so happy for you, you worked hard for this.").affect).toBe("happy");
+    expect(chooseRomyLiveAffect("Losing a friend like that really hurts.").affect).toBe("sad");
+    expect(chooseRomyLiveAffect("I'm so sorry you're going through this.").affect).toBe("concerned");
+    expect(chooseRomyLiveAffect("But you have handled so much, and I believe it will get better.").affect).toBe("warm");
+    // Negated positives are not celebrations.
+    expect(chooseRomyLiveAffect("It's not great that they cancelled again.").affect).toBe("neutral");
+    expect(chooseRomyLiveAffect("You don't sound happy about it.").affect).toBe("neutral");
+  });
+
+  it("uses Ezri's per-sentence sentiment to veto or scale, never to invent a strong emotion", () => {
+    expect(chooseRomyLiveAffect(FIXTURES.happy, { compound: -0.6 }).affect).toBe("neutral");
+    expect(chooseRomyLiveAffect(FIXTURES.happy, { compound: 0.9 }).intensity).toBeGreaterThan(
+      chooseRomyLiveAffect(FIXTURES.happy, { compound: 0.1 }).intensity,
+    );
+    expect(chooseRomyLiveAffect("Here is your plan for tomorrow.", { compound: 0.8, label: "positive" })).toEqual({ affect: "warm", intensity: 0.6 });
+    expect(chooseRomyLiveAffect("Here is your plan for tomorrow.", { compound: 0.3 }).affect).toBe("neutral");
+    expect(chooseRomyLiveAffect("Here is your plan for tomorrow.", "positive").affect).toBe("neutral");
+    expect(chooseRomyLiveAffect(FIXTURES.sad, null).affect).toBe("sad");
+  });
+
+  it("keeps the emotion readable in the mouth corners during speech, and in the right order", () => {
+    const turn = Object.fromEntries(Object.entries(FIXTURES).map(([a, text]) => [a, meanTurn(speak(text))]));
+    expect(turn.excited).toBeGreaterThanOrEqual(turn.happy);
+    expect(turn.happy).toBeGreaterThan(turn.warm);
+    expect(turn.warm).toBeGreaterThan(turn.neutral);
+    expect(turn.neutral).toBeGreaterThan(turn.concerned - 1e-9);
+    expect(turn.concerned).toBeGreaterThan(turn.sad);
+    // Happiness is clearly visible over neutral talking (~1 mm+ of corner lift)…
+    expect(turn.happy - turn.neutral).toBeGreaterThan(0.9);
+    // …neutral is relaxed, neither downturned nor a permanent smile…
+    expect(turn.neutral).toBeGreaterThan(0);
+    expect(turn.neutral).toBeLessThan(0.25);
+    // …and sadness is restrained.
+    expect(turn.sad).toBeLessThan(0);
+    expect(turn.sad).toBeGreaterThan(-0.3);
+  });
+
+  it("separates empathy from sadness in the brows as well as the mouth", () => {
+    const at4 = (text: string) => speak(text).find((f) => f.t > 4)!.out;
+    const empathy = at4(FIXTURES.concerned);
+    const sad = at4(FIXTURES.sad);
+    expect(empathy.mouthFrownLeft ?? 0).toBe(0);
+    expect(sad.mouthFrownLeft ?? 0).toBeGreaterThan(0.08);
+    expect(sad.browDownLeft ?? 0).toBeGreaterThan(empathy.browDownLeft ?? 0);
+  });
+
+  it("brightens the eyes for excitement without a stare", () => {
+    const excited = speak(FIXTURES.excited).find((f) => f.t > 4)!.out;
+    const happy = speak(FIXTURES.happy).find((f) => f.t > 4)!.out;
+    expect(excited.browOuterUpLeft ?? 0).toBeGreaterThan((happy.browOuterUpLeft ?? 0) + 0.1);
+    expect(excited.eyeWideLeft ?? 0).toBeGreaterThan(0);
+    expect(excited.eyeWideLeft ?? 0).toBeLessThan(0.12);
+    expect(excited.eyeSquintLeft ?? 0).toBeLessThan(happy.eyeSquintLeft ?? 0);
+  });
+
+  it("livens the speaking head a little for excitement and calms it for sadness", () => {
+    const run = (text: string) => {
+      const layer = new Hyper3dLivePresence(7);
+      let yaw = 0;
+      for (let t = 0; t < 4; t += 1 / 60) {
+        const r = layer.apply(openSpeech(t), { ...head(), head: { pitch: 0, yaw: 0.05, roll: 0 } }, {
+          elapsedSeconds: t, deltaSeconds: 1 / 60, isSpeaking: true, isListening: false, isThinking: false,
+          sentenceText: text, sentenceIndex: 0, turnId: 1,
+        });
+        yaw = r.headMotion.head.yaw; // same seed, so only the emotional gain differs
+      }
+      return yaw;
+    };
+    const neutral = run(FIXTURES.neutral);
+    expect(run(FIXTURES.excited)).toBeGreaterThan(neutral);
+    expect(run(FIXTURES.sad)).toBeLessThan(neutral);
+  });
+
+  it("never lets a positive emotion widen a rounded vowel", () => {
+    const rounded = (t: number): BlendshapePose => ({ ...openSpeech(t), mouthFunnel: 0.35, mouthPucker: 0.4 });
+    const open = speak(FIXTURES.happy).filter((f) => f.t > 3);
+    const round = speak(FIXTURES.happy, rounded).filter((f) => f.t > 3);
+    const lift = (fs: typeof open) => fs.reduce((s, f) => s + (f.out.mouthSmileLeft ?? 0) - (f.input.mouthSmileLeft ?? 0), 0) / fs.length;
+    expect(lift(round)).toBeLessThan(lift(open) * 0.25);
+    // Rounding, closure and jaw are untouched.
+    for (const f of round) {
+      for (const n of ["mouthFunnel", "mouthPucker", "mouthClose", "jawOpen"]) expect(f.out[n]).toBe(f.input[n]);
+    }
+  });
+
+  it("keeps P/B/M, F/V and rounded articulation exactly at production values for every emotion", () => {
+    for (const text of Object.values(FIXTURES)) {
+      for (const f of speak(text, speechPose).filter((x) => x.t >= 1.5)) {
+        for (const name of HYPER3D_LIVE_PRESENCE_SPEECH_PROTECTED) {
+          if (ROMY_LIVE_CORNER_CHANNELS.has(name)) continue;
+          expect(f.out[name] ?? 0, `${name}: ${text}`).toBe(f.input[name] ?? 0);
+        }
+      }
+    }
+  });
+
+  it("moves the corners smoothly into speech, between emotions and out of speech (no flicker)", () => {
+    const layer = new Hyper3dLivePresence(7);
+    const script: [number, boolean, string | null, number | null][] = [
+      [1.5, false, null, null],
+      [2.5, true, FIXTURES.happy, 0],
+      [2.5, true, "Tomorrow, maybe write down one thing you want to keep doing.", 1],
+      [2.5, true, FIXTURES.sad, 2],
+      [3, false, null, null],
+    ];
+    let t = 0;
+    let prev: BlendshapePose | null = null;
+    let worst = 0;
+    for (const [dur, speaking, text, index] of script) {
+      for (const end = t + dur; t < end; t += 1 / 60) {
+        const input = speaking ? openSpeech(t) : restPose();
+        const out = layer.apply(input, head(), {
+          elapsedSeconds: t, deltaSeconds: 1 / 60, isSpeaking: speaking, isListening: !speaking, isThinking: false,
+          sentenceText: text, sentenceIndex: index, turnId: 1,
+        }).pose;
+        if (prev) for (const n of ["mouthSmileLeft", "mouthFrownLeft", "mouthDimpleLeft"]) worst = Math.max(worst, Math.abs((out[n] ?? 0) - (prev[n] ?? 0)));
+        prev = out;
+      }
+    }
+    expect(worst).toBeLessThan(0.03);
+  });
+
+  it("lets reassurance after empathy show, gently, instead of blocking positivity", () => {
+    const layer = new Hyper3dLivePresence(7);
+    let cheek = 0;
+    let t = 0;
+    for (const [text, index] of [["I'm sorry it has been such a difficult week.", 0], ["But you have handled so much, and I believe it will get better.", 1]] as const) {
+      for (const end = t + 3; t < end; t += 1 / 60) {
+        cheek = layer.apply(openSpeech(t), head(), {
+          elapsedSeconds: t, deltaSeconds: 1 / 60, isSpeaking: true, isListening: false, isThinking: false,
+          sentenceText: text, sentenceIndex: index, turnId: 1,
+        }).pose.cheekSquintLeft ?? 0;
+      }
+      if (index === 1) expect(layer.snapshot().affect).toBe("warm");
+    }
+    expect(cheek).toBeGreaterThan(0.15);
+    expect(cheek).toBeLessThan(0.42 * 0.85);
+  });
+});
+
+describe("Romy live presence — corners around rounded vowels", () => {
+  it("drops the lift at once on a rounded vowel but does not pump it back between phonemes", () => {
+    // Rounded vowels every ~170 ms, each onset a single-frame jump in pucker.
+    const pulsed = (t: number): BlendshapePose => {
+      const on = (t * 6) % 1 < 0.35;
+      return { ...openSpeech(t), mouthFunnel: on ? 0.25 : 0.03, mouthPucker: on ? 0.3 : 0.02 };
+    };
+    const frames = speak("That is wonderful news, congratulations!", pulsed).filter((f) => f.t > 3);
+    let worstRise = 0;
+    for (let i = 1; i < frames.length; i += 1) {
+      const lift = (f: (typeof frames)[number]) => (f.out.mouthSmileLeft ?? 0) - (f.input.mouthSmileLeft ?? 0);
+      worstRise = Math.max(worstRise, lift(frames[i]) - lift(frames[i - 1]));
+    }
+    expect(worstRise).toBeLessThan(0.04);
+    // On a rounded frame the emotional lift is small.
+    for (const f of frames.filter((x) => (x.input.mouthPucker ?? 0) > 0.25)) {
+      expect((f.out.mouthSmileLeft ?? 0) - (f.input.mouthSmileLeft ?? 0)).toBeLessThan(0.12);
+    }
   });
 });

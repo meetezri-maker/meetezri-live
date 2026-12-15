@@ -66,6 +66,8 @@ export type LiveSentenceChunk = {
   audibleStartContextTime: number;
   /** AudioContext time sampled immediately after this plan was built. */
   contextTimeAtPlan?: number;
+  /** `avatar_data.sentiment` for this sentence, as Ezri sent it (shape not guaranteed). */
+  sentiment?: unknown;
 };
 
 export type PlacedSentencePlan = {
@@ -73,6 +75,8 @@ export type PlacedSentencePlan = {
   index: number;
   identity: string;
   text: string;
+  /** Ezri's per-sentence sentiment, when it sent one (undefined otherwise). */
+  sentiment?: unknown;
   /** Response-relative start — where this sentence's local plan is placed. */
   offsetSeconds: number;
   /** Response-relative end. */
@@ -107,6 +111,7 @@ type SentenceAccumulator = {
   index: number;
   identity: string;
   text: string;
+  sentiment?: unknown;
   offsetSeconds: number;
   endSeconds: number;
   phonemes: TimedPhoneme[];
@@ -178,6 +183,7 @@ export function createLiveSentencePlanner(deps: { now?: () => number } = {}) {
       index: sentence.index,
       identity: sentence.identity,
       text: sentence.text,
+      sentiment: sentence.sentiment,
       offsetSeconds: sentence.offsetSeconds,
       endSeconds: sentence.endSeconds,
       localDurationSeconds: sentence.endSeconds - sentence.offsetSeconds,
@@ -239,6 +245,7 @@ export function createLiveSentencePlanner(deps: { now?: () => number } = {}) {
           index: sentences.length,
           identity,
           text: chunk.sentence.trim(),
+          sentiment: chunk.sentiment ?? undefined,
           offsetSeconds: chunk.offsetSeconds,
           endSeconds: chunk.offsetSeconds + chunk.durationSeconds,
           phonemes: [...chunk.phonemes],
@@ -261,6 +268,7 @@ export function createLiveSentencePlanner(deps: { now?: () => number } = {}) {
         }
         open!.chunkKeys.add(chunkKey);
         open!.chunkCount += 1;
+        if (open!.sentiment === undefined && chunk.sentiment != null) open!.sentiment = chunk.sentiment;
         open!.phonemes.push(...chunk.phonemes);
         open!.endSeconds = Math.max(
           open!.endSeconds,

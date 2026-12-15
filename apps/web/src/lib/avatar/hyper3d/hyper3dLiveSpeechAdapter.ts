@@ -1817,6 +1817,7 @@ export function createHyper3dLiveSpeechAdapter(deps: Hyper3dLiveAdapterDeps) {
           scheduledAtMs: chunk.scheduledAtMs,
           audibleStartContextTime: chunk.audioContextStartTime,
           contextTimeAtPlan: deps.getContextTime() ?? contextTimeAtAppend,
+          sentiment: chunk.timeline?.sentiment,
         });
         activeChunkStartContextTime = chunk.audioContextStartTime;
         diagnostics.latestChunk = {

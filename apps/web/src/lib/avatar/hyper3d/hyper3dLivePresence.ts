@@ -2,6 +2,7 @@ import type { BlendshapePose, HeadMotionPose, HeadRotationTarget } from "./engin
 import type { Hyper3dAssetId } from "./engine/mappings/avatars/hyper3dAssetSelection";
 import { hyper3dGazeCalibration } from "./engine/mappings/avatars/hyper3dCalibration";
 import { HYPER3D_SPEECH_MOUTH_CHANNELS } from "./hyper3dFrameOrchestrator";
+import { getSentimentLabel, readSentimentCompoundRaw } from "../avatarExpressionUtils";
 
 /**
  * ─────────────────────────────────────────────────────────────────────────────
@@ -59,12 +60,22 @@ export type Hyper3dLivePresenceInput = {
   /** The sentence currently being spoken (production sentence planner). */
   sentenceText: string | null;
   sentenceIndex: number | null;
+  /** Ezri's `avatar_data.sentiment` for that sentence, when it sent one. */
+  sentenceSentiment?: unknown;
   /** Response turn id from the sentence planner; sentence indices restart per turn. */
   turnId: number;
 };
 
 export type Hyper3dLivePhase = "idle" | "listening" | "thinking" | "speaking" | "post";
-export type Hyper3dLiveAffect = "neutral" | "warm" | "concerned" | "thoughtful" | "reflective";
+export type Hyper3dLiveAffect =
+  | "neutral"
+  | "warm"
+  | "happy"
+  | "excited"
+  | "concerned"
+  | "sad"
+  | "thoughtful"
+  | "reflective";
 
 /** Channels this layer must never write while speech audio plays (articulation). */
 export const HYPER3D_LIVE_PRESENCE_SPEECH_PROTECTED: ReadonlySet<string> = new Set<string>([
@@ -210,6 +221,20 @@ export const ROMY_LIVE_PRESENCE = {
   thinkingAvertChance: 0.75,
   /** Audio gaps shorter than this are not the end of Romy's turn. */
   speakingHoldSeconds: 0.35,
+  /**
+   * Emotional corner lift kept on rounded vowels (1 - cut). Measured on Romy's
+   * mesh: smile 0.4 widens the mouth ~5 mm, which undoes rounding, so this
+   * mirrors production's accepted 0.8 warmth cut on rounded vowels. Bilabial
+   * and F/V frames need no cut: smile does not part the lips (it narrows the
+   * aperture by ~0.1 mm per 0.2).
+   */
+  roundedCornerCut: 0.8,
+  /** How long the corner lift takes to come back after a rounded vowel. */
+  roundedReleaseSeconds: 0.2,
+  /** A neutral sentence lets the previous feeling relax over this long instead of resetting. */
+  carryRelaxSeconds: 1.6,
+  /** After empathy or sadness, positive reactions stay gentler for this long. */
+  sensitiveSeconds: 12,
 };
 
 /**
@@ -237,6 +262,8 @@ export const ROMY_LIVE_REGION_TIMING = {
   mouthReturn: 0.3,
   /** Resting lid between states. */
   restLid: 0.18,
+  /** Mouth corners moving between their speaking and resting emotional shape. */
+  speechCorners: 0.12,
 };
 
 type Region = "brow" | "lid" | "cheek" | "mouth" | "head";
@@ -244,13 +271,45 @@ const REGIONS: readonly Region[] = ["brow", "lid", "cheek", "mouth", "head"];
 const regionOf = (channel: string): Region =>
   channel.startsWith("brow") ? "brow" : channel.startsWith("eye") ? "lid" : channel.startsWith("cheek") ? "cheek" : "mouth";
 
-type Expression = { face: BlendshapePose; mouth: BlendshapePose; head: HeadRotationTarget; lid: number };
+/**
+ * `face`: brows, lids, cheeks (always). `mouth`: non-speech mouth (listening,
+ * post-speech). `speech`: the emotional MOUTH-CORNER shape kept while audio
+ * plays, added on top of production articulation (corners only: smile, dimple,
+ * frown — never closure, rounding, jaw or lip roll). `headGain` scales the
+ * production speaking head motion (excitement a little livelier, sadness calmer).
+ */
+type Expression = {
+  face: BlendshapePose;
+  mouth: BlendshapePose;
+  speech: BlendshapePose;
+  head: HeadRotationTarget;
+  lid: number;
+  headGain?: number;
+};
 
-/** The approved B3 expression profiles (frozen). */
+/** The emotional mouth-corner channels; everything else in the mouth is articulation. */
+export const ROMY_LIVE_CORNER_CHANNELS: ReadonlySet<string> = new Set([
+  "mouthSmileLeft", "mouthSmileRight", "mouthDimpleLeft", "mouthDimpleRight", "mouthFrownLeft", "mouthFrownRight",
+]);
+
+const both = (left: string, value: number): BlendshapePose => ({ [`${left}Left`]: value, [`${left}Right`]: value });
+
+/**
+ * Measured on Romy's face (corner height relative to the lip line, per unit):
+ * smile +2.8 mm (and +9 mm corner travel), dimple +1.0, frown -1.5, mouthClose
+ * -2.2, shrugLower -1.7. The neutral mesh itself is level (+0.4 mm), so neutral
+ * needs no smile offset — only a trace while talking so the corners are not
+ * flattened by articulation.
+ *
+ * Neutral, thoughtful and reflective are the approved B3 profiles. Warmth keeps
+ * B3's upper face; happy and excited are new, distinctly stronger positive
+ * shapes; empathy is softened to compassion (no frown); sadness is restrained.
+ */
 export const ROMY_LIVE_EXPRESSIONS: Record<Hyper3dLiveAffect, Expression> = {
   neutral: {
     face: { browInnerUp: 0.05, cheekSquintLeft: 0.04, cheekSquintRight: 0.04 },
-    mouth: { mouthSmileLeft: 0.07, mouthSmileRight: 0.07 },
+    mouth: both("mouthSmile", 0.07),
+    speech: both("mouthSmile", 0.05),
     head: { pitch: 0, yaw: 0, roll: 0 },
     lid: 0,
   },
@@ -259,25 +318,60 @@ export const ROMY_LIVE_EXPRESSIONS: Record<Hyper3dLiveAffect, Expression> = {
       cheekSquintLeft: 0.42, cheekSquintRight: 0.42, eyeSquintLeft: 0.15, eyeSquintRight: 0.15,
       browInnerUp: 0.08, browOuterUpLeft: 0.12, browOuterUpRight: 0.12,
     },
-    mouth: { mouthSmileLeft: 0.36, mouthSmileRight: 0.36, mouthDimpleLeft: 0.12, mouthDimpleRight: 0.12 },
+    mouth: { ...both("mouthSmile", 0.36), ...both("mouthDimple", 0.12) },
+    speech: { ...both("mouthSmile", 0.24), ...both("mouthDimple", 0.06) },
     head: { pitch: -0.8, yaw: 0, roll: 2.2 },
     lid: 0,
   },
+  happy: {
+    face: {
+      cheekSquintLeft: 0.5, cheekSquintRight: 0.5, eyeSquintLeft: 0.16, eyeSquintRight: 0.16,
+      browInnerUp: 0.06, browOuterUpLeft: 0.16, browOuterUpRight: 0.16,
+    },
+    mouth: { ...both("mouthSmile", 0.55), ...both("mouthDimple", 0.14) },
+    speech: { ...both("mouthSmile", 0.42), ...both("mouthDimple", 0.08) },
+    head: { pitch: -1.0, yaw: 0, roll: 2.2 },
+    lid: 0,
+  },
+  excited: {
+    face: {
+      cheekSquintLeft: 0.52, cheekSquintRight: 0.52, eyeSquintLeft: 0.08, eyeSquintRight: 0.08,
+      browInnerUp: 0.18, browOuterUpLeft: 0.32, browOuterUpRight: 0.32, eyeWideLeft: 0.1, eyeWideRight: 0.1,
+    },
+    mouth: { ...both("mouthSmile", 0.62), ...both("mouthDimple", 0.12) },
+    speech: { ...both("mouthSmile", 0.5), ...both("mouthDimple", 0.08) },
+    head: { pitch: -1.6, yaw: 0, roll: 1.2 },
+    lid: -0.02,
+    headGain: 1.18,
+  },
   concerned: {
-    face: { browInnerUp: 0.52, eyeSquintLeft: 0.05, eyeSquintRight: 0.05, cheekSquintLeft: 0.04, cheekSquintRight: 0.04 },
-    mouth: { mouthPressLeft: 0.14, mouthPressRight: 0.14, mouthFrownLeft: 0.1, mouthFrownRight: 0.1, mouthSmileLeft: 0.05, mouthSmileRight: 0.05 },
+    // Empathy: compassionate, not distressed — oblique brows, soft eyes, relaxed mouth.
+    face: { browInnerUp: 0.48, eyeSquintLeft: 0.05, eyeSquintRight: 0.05, cheekSquintLeft: 0.04, cheekSquintRight: 0.04 },
+    mouth: { ...both("mouthPress", 0.06), ...both("mouthSmile", 0.08) },
+    speech: both("mouthSmile", 0.04),
     head: { pitch: 2.2, yaw: 0, roll: 3.2 },
     lid: 0.02,
+  },
+  sad: {
+    // Compassionate sadness: restrained inner brows, slight knit, corners a little down, calmer head.
+    face: { browInnerUp: 0.5, browDownLeft: 0.06, browDownRight: 0.06, eyeSquintLeft: 0.04, eyeSquintRight: 0.04 },
+    mouth: { ...both("mouthFrown", 0.2), ...both("mouthPress", 0.06) },
+    speech: both("mouthFrown", 0.14),
+    head: { pitch: 2.6, yaw: 0, roll: 2.4 },
+    lid: 0.03,
+    headGain: 0.85,
   },
   thoughtful: {
     face: { browDownLeft: 0.2, browDownRight: 0.08, browInnerUp: 0.12, eyeSquintLeft: 0.06, eyeSquintRight: 0.04 },
     mouth: { mouthPressLeft: 0.08, mouthPressRight: 0.08, mouthLeft: 0.05 },
+    speech: {},
     head: { pitch: -0.5, yaw: 0, roll: -0.8 },
     lid: 0,
   },
   reflective: {
     face: { browDownLeft: 0.12, browDownRight: 0.06, browInnerUp: 0.1, eyeSquintLeft: 0.04, eyeSquintRight: 0.03 },
-    mouth: { mouthSmileLeft: 0.04, mouthSmileRight: 0.04 },
+    mouth: both("mouthSmile", 0.04),
+    speech: {},
     head: { pitch: 0, yaw: 0, roll: -0.6 },
     lid: 0,
   },
@@ -286,27 +380,60 @@ const AFFECTS = Object.keys(ROMY_LIVE_EXPRESSIONS) as Hyper3dLiveAffect[];
 
 // ───────────────────────────────────────────────────── emotion selection
 /**
- * Conservative, text-only (the only reliable live signal: Ezri's per-sentence
- * `sentiment` is untyped and not consumed anywhere). Neutral when unsure.
- *   - empathy needs language ABOUT the user's difficulty, not any negative word
- *     ("careful", "can't" or "problem" alone are not empathy);
- *   - warmth needs encouragement or gladness, not just "yes" / "certainly";
- *   - a question is NOT thoughtful by itself: only reflective wording is.
+ * Small cue groups on the sentence Romy is saying, checked against Ezri's
+ * per-sentence sentiment when it is present. Neutral when unsure.
+ *   - sadness is about loss or grief; empathy is about the user's difficulty —
+ *     a negative word alone ("careful", "can't", "problem") is neither;
+ *   - happiness is celebration; excitement needs enthusiastic wording, not just
+ *     an exclamation mark; warmth is encouragement and reassurance;
+ *   - a question is not thoughtful by itself: only reflective wording is;
+ *   - Ezri's sentiment never invents an emotion: it vetoes a positive cue it
+ *     contradicts, scales intensity, and on its own only allows gentle warmth.
  */
+const SAD =
+  /\b(?:sad(?:ness)?|passed away|died|death|lost (?:your|her|his|their|my|a)|losing (?:your|her|his|their|a)|loss|grie(?:f|ving)|heartbr(?:eak|eaking|oken)|really hurts|miss(?:ing)? (?:her|him|them))\b/iu;
 const EMPATHY =
-  /\b(?:i'?m (?:so |really |very )?sorry|so sorry|sounds? (?:really |so |very )?(?:hard|difficult|painful|heavy|tough|exhausting|overwhelming|lonely|scary|frustrating)|(?:a |such a |really )?(?:hard|difficult|tough|painful) (?:time|day|week|moment|year)|going through|that must (?:be|have been|feel)|hurt(?:s|ing)?|grie(?:f|ving)|loss|lonely|overwhelm(?:ed|ing)|struggl(?:e|es|ing)|exhausted|heartbreak(?:ing)?)\b/iu;
+  /\b(?:i'?m (?:so |really |very )?sorry|so sorry|sounds? (?:really |so |very )?(?:hard|difficult|painful|heavy|tough|exhausting|overwhelming|lonely|scary|frustrating)|(?:a |such a |really )?(?:hard|difficult|tough|painful) (?:time|day|week|moment|year)|going through|that must (?:be|have been|feel)|hurt(?:s|ing)?|lonely|overwhelm(?:ed|ing)|struggl(?:e|es|ing)|exhausted)\b/iu;
+const EXCITED = /\b(?:wow|amazing|incredible|fantastic|awesome|thrilled|so excited|can'?t wait|what a (?:win|day|moment))\b/iu;
+const HAPPY =
+  /\b(?:congratulations?|congrats|so happy|happy for you|wonderful|great news|delighted|so proud|proud of you|well done|that'?s (?:great|fantastic)|love (?:that|this|hearing))\b/iu;
 const WARMTH =
-  /\b(?:glad|happy for you|love (?:that|this|hearing)|wonderful|great (?:to|that|news)|so good|proud|well done|strong|strength|courage|brave|hope(?:ful)?|believe (?:in you|things|you)|can get better|better days|you(?:'re| are) not alone|here for you|thank you for (?:sharing|telling)|beautiful|delight(?:ed|ful)?|excited)\b/iu;
+  /\b(?:glad|so good|proud|strong|strength|courage|brave|hope(?:ful)?|believe (?:in you|things|you|it)|(?:can|will) get better|better days|you(?:'re| are) not alone|here for you|thank you for (?:sharing|telling)|beautiful|kind to yourself)\b/iu;
+const NEGATED_POSITIVE =
+  /\b(?:not|never|isn'?t|wasn'?t|don'?t|didn'?t)\s+(?:\w+\s+)?(?:happy|excited|glad|great|wonderful|amazing)\b/iu;
 const REFLECTIVE =
   /\b(?:hmm+|i wonder|wondering|let'?s (?:think|explore|look at)|what (?:might|would|do you think|comes to mind|feels)|how (?:might|would) (?:you|it|that|we)|i'?m curious)\b/iu;
 
 export type Hyper3dLiveAffectChoice = { affect: Hyper3dLiveAffect; intensity: number };
 
-export function chooseRomyLiveAffect(text: string | null): Hyper3dLiveAffectChoice {
-  if (!text) return { affect: "neutral", intensity: 1 };
+const POSITIVE = new Set<Hyper3dLiveAffect>(["warm", "happy", "excited"]);
+
+function cueAffect(text: string): Hyper3dLiveAffectChoice | null {
+  if (SAD.test(text)) return { affect: "sad", intensity: 1 };
   if (EMPATHY.test(text)) return { affect: "concerned", intensity: 1 };
-  if (WARMTH.test(text)) return { affect: "warm", intensity: 1 };
+  if (!NEGATED_POSITIVE.test(text)) {
+    if (EXCITED.test(text)) return { affect: "excited", intensity: 1 };
+    if (HAPPY.test(text)) return { affect: "happy", intensity: /!/u.test(text) ? 1 : 0.9 };
+    if (WARMTH.test(text)) return { affect: "warm", intensity: 1 };
+  }
   if (REFLECTIVE.test(text)) return { affect: "thoughtful", intensity: 0.85 };
+  return null;
+}
+
+export function chooseRomyLiveAffect(text: string | null, sentiment?: unknown): Hyper3dLiveAffectChoice {
+  const raw = readSentimentCompoundRaw(sentiment);
+  const compound = typeof raw === "number" && Number.isFinite(raw) ? clamp(raw, -1, 1) : null;
+  const label = getSentimentLabel(sentiment);
+  const cue = text ? cueAffect(text) : null;
+  if (cue) {
+    if (compound === null) return cue;
+    // Ezri disagrees with a positive reading (e.g. sarcasm, "not great"): stay neutral.
+    if (POSITIVE.has(cue.affect) && compound <= -0.35) return { affect: "neutral", intensity: 1 };
+    const strength = POSITIVE.has(cue.affect) ? clamp01(compound) : cue.affect === "sad" || cue.affect === "concerned" ? clamp01(-compound) : 1;
+    return { affect: cue.affect, intensity: cue.intensity * (0.75 + 0.25 * strength) };
+  }
+  // No wording cue: Ezri's signal alone only ever allows gentle warmth.
+  if (compound !== null && compound >= 0.6 && !/neg|sad|concern|distress|anx/u.test(label)) return { affect: "warm", intensity: 0.6 };
   return { affect: "neutral", intensity: 1 };
 }
 
@@ -348,6 +475,11 @@ export class Hyper3dLivePresence {
   private affect: Hyper3dLiveAffect = "neutral";
   private intensity = 1;
   private sensitiveUntil = -1e9;
+  /** A neutral sentence is relaxing the previous feeling rather than resetting it. */
+  private carrying = false;
+  private speechMix = new Damped(0);
+  /** Recent lip rounding: follows a rounded vowel at once, lets go over ~0.2 s. */
+  private roundingHeld = 0;
   private weights: Record<Region, Record<Hyper3dLiveAffect, Damped>>;
   private eyeExpressionShare = 1;
   private mouthGate = new Damped(1);
@@ -428,11 +560,16 @@ export class Hyper3dLivePresence {
     const newSentence = audible && sentenceKey !== "" && sentenceKey !== this.lastSentenceKey;
     if (newSentence) {
       this.lastSentenceKey = sentenceKey;
-      this.selectSentenceAffect(t, input.sentenceText);
+      this.selectSentenceAffect(t, input.sentenceText, input.sentenceSentiment);
     } else if (phase === "thinking") {
       this.setAffect("reflective", 1);
     } else if ((phase === "listening" || phase === "idle") && this.phaseTime > 1) {
       this.setAffect("neutral", 1);
+    }
+
+    if (this.carrying) {
+      this.intensity *= Math.exp(-dt / P.carryRelaxSeconds);
+      if (this.intensity < 0.15) this.setAffect("neutral", 1);
     }
 
     // ── gaze events
@@ -513,7 +650,10 @@ export class Hyper3dLivePresence {
       if (!audible) {
         const w = this.weights.mouth[a].value * this.mouthGate.value;
         if (w < 0.002) continue;
-        for (const [name, value] of Object.entries(e.mouth)) out[name] = clamp01(Math.max(out[name] ?? 0, value * w));
+        for (const [name, value] of Object.entries(e.mouth)) {
+          if (ROMY_LIVE_CORNER_CHANNELS.has(name)) continue; // composed below, continuously
+          out[name] = clamp01(Math.max(out[name] ?? 0, value * w));
+        }
       }
     }
     if (audible) {
@@ -522,10 +662,37 @@ export class Hyper3dLivePresence {
         if (pose[name] !== undefined) out[name] = pose[name];
         else delete out[name];
       }
-      const gain = 1 + P.speechSmileGain * clamp01(this.weights.mouth.warm.value);
-      for (const name of ["mouthSmileLeft", "mouthSmileRight"]) {
-        if (pose[name] !== undefined) out[name] = clamp01(pose[name] * gain);
+    }
+
+    // ── mouth corners: the emotion stays readable while she talks.
+    // At rest the corners take the larger of production and emotion; while
+    // audio plays the emotional corner shape is ADDED to production articulation
+    // (corners only), eased between the two so speech onset and end never pop.
+    // Rounded vowels keep their rounding (the lift yields as production rounds);
+    // in sad or empathic moments production's own incidental smiles are damped.
+    const speechMix = this.speechMix.step(audible ? 1 : 0, T.speechCorners, dt);
+    // The lift yields the instant a vowel rounds (protecting the rounding) but
+    // returns gradually, so it does not pump with every rounded phoneme.
+    const rounding = Math.max(pose.mouthFunnel ?? 0, pose.mouthPucker ?? 0);
+    this.roundingHeld = Math.max(rounding, this.roundingHeld * Math.exp(-dt / P.roundedReleaseSeconds));
+    const roundYield = 1 - P.roundedCornerCut * smoothstep(0.08, 0.3, this.roundingHeld);
+    const sensitive = clamp01(this.weights.mouth.sad.value + 0.6 * this.weights.mouth.concerned.value);
+    for (const name of ROMY_LIVE_CORNER_CHANNELS) {
+      let emotion = 0;
+      for (const a of AFFECTS) {
+        const w = this.weights.mouth[a].value;
+        if (w < 0.002) continue;
+        const e = ROMY_LIVE_EXPRESSIONS[a];
+        const resting = e.mouth[name] ?? 0;
+        emotion += w * (resting + ((e.speech[name] ?? 0) - resting) * speechMix);
       }
+      if (!name.startsWith("mouthFrown")) emotion *= roundYield;
+      let production = pose[name] ?? 0;
+      if (name.startsWith("mouthSmile")) production *= 1 - 0.6 * sensitive;
+      const atRest = Math.max(production, emotion);
+      const value = atRest + (production + emotion - atRest) * speechMix;
+      if (value > 0 || pose[name] !== undefined) out[name] = clamp01(value);
+      else delete out[name];
     }
 
     // ── soft budget on combined NON-BLINK eyelid narrowing
@@ -571,15 +738,18 @@ export class Hyper3dLivePresence {
     const yawDeg = this.headOffset.yaw.value + this.headFollow.yaw.value;
     const pitchDeg = this.headOffset.pitch.value - this.headFollow.pitch.value + nod - breath;
     const rollDeg = this.headOffset.roll.value;
+    let energy = 0;
+    for (const a of AFFECTS) energy += ((ROMY_LIVE_EXPRESSIONS[a].headGain ?? 1) - 1) * this.weights.mouth[a].value;
+    const g = 1 + energy * speechMix;
     const head = {
-      pitch: headMotion.head.pitch + pitchDeg * 0.7 * DEG,
-      yaw: headMotion.head.yaw + yawDeg * 0.7 * DEG,
-      roll: headMotion.head.roll + rollDeg * 0.8 * DEG,
+      pitch: headMotion.head.pitch * g + pitchDeg * 0.7 * DEG,
+      yaw: headMotion.head.yaw * g + yawDeg * 0.7 * DEG,
+      roll: headMotion.head.roll * g + rollDeg * 0.8 * DEG,
     };
     const neck = {
-      pitch: headMotion.neck.pitch + pitchDeg * 0.3 * DEG,
-      yaw: headMotion.neck.yaw + yawDeg * 0.3 * DEG,
-      roll: headMotion.neck.roll + rollDeg * 0.2 * DEG,
+      pitch: headMotion.neck.pitch * g + pitchDeg * 0.3 * DEG,
+      yaw: headMotion.neck.yaw * g + yawDeg * 0.3 * DEG,
+      roll: headMotion.neck.roll * g + rollDeg * 0.2 * DEG,
     };
     return { pose: out, headMotion: { ...headMotion, active: true, head, neck } as HeadMotionPose, gazeYaw, gazePitch };
   }
@@ -618,25 +788,33 @@ export class Hyper3dLivePresence {
   private setAffect(affect: Hyper3dLiveAffect, intensity: number) {
     this.affect = affect;
     this.intensity = intensity;
+    this.carrying = false;
   }
 
   /**
    * Emotional continuity across sentences: an unchanged intent continues; a
-   * neutral sentence inside a reply lets the previous feeling persist at a
-   * gently reduced intensity instead of resetting the face; after empathy,
-   * warmth stays gentle (no broad smile in a sensitive moment).
+   * neutral sentence inside a reply lets the previous feeling relax gradually
+   * (never a reset at the boundary); shortly after empathy or sadness, positive
+   * reactions stay gentler (excitement becomes happiness) without being blocked.
    */
-  private selectSentenceAffect(t: number, text: string | null) {
-    const choice = chooseRomyLiveAffect(text);
-    if (choice.affect === "concerned") this.sensitiveUntil = t + 30;
+  private selectSentenceAffect(t: number, text: string | null, sentiment: unknown) {
+    const P = ROMY_LIVE_PRESENCE;
+    const choice = chooseRomyLiveAffect(text, sentiment);
+    if (choice.affect === "concerned" || choice.affect === "sad") this.sensitiveUntil = t + P.sensitiveSeconds;
     if (choice.affect === "neutral") {
-      const carried = this.affect !== "neutral" && this.affect !== "reflective" && this.phase === "speaking";
-      if (carried) this.setAffect(this.affect, Math.max(0.35, this.intensity * 0.7));
-      else this.setAffect("neutral", 1);
+      const feeling = this.affect !== "neutral" && this.affect !== "reflective" && this.phase === "speaking";
+      if (feeling) {
+        this.setAffect(this.affect, Math.min(this.intensity, 0.6));
+        this.carrying = true;
+      } else this.setAffect("neutral", 1);
       return;
     }
-    const intensity = choice.affect === "warm" && t < this.sensitiveUntil ? 0.55 : choice.intensity;
-    this.setAffect(choice.affect, intensity);
+    if (t < this.sensitiveUntil && POSITIVE.has(choice.affect)) {
+      if (choice.affect === "excited") this.setAffect("happy", 0.75);
+      else this.setAffect(choice.affect, choice.intensity * (choice.affect === "happy" ? 0.8 : 0.7));
+      return;
+    }
+    this.setAffect(choice.affect, choice.intensity);
   }
 
   private planGaze(t: number, productionBlink: number) {
