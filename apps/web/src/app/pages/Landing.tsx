@@ -1481,7 +1481,8 @@ export function Landing() {
                           >
                             <Button
                               className={cn(
-                                "w-full rounded-xl border-0 py-5 text-sm font-semibold",
+                                // UI-146: Button's own ring/50 measured 1.2-1.4:1; the same outline as the popular paid button.
+                                "w-full rounded-xl border-0 py-5 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-[color:var(--solace-ds-text)]",
                                 isPopular
                                   ? "landing-cta-glow bg-gradient-to-r from-violet-600 to-pink-500 text-white"
                                   : "bg-white/10 text-white hover:bg-white/15",
@@ -1522,7 +1523,8 @@ export function Landing() {
                               isPopular
                                 ? // UI-134: the glow animation hides Button's focus ring; add an outline (solid overrides Button's outline-none).
                                   "landing-cta-glow bg-gradient-to-r from-violet-600 to-pink-500 text-white focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-[color:var(--solace-ds-text)]"
-                              : "bg-white/10 text-white hover:bg-white/15",
+                              : // UI-146: same outline as the popular button (Button's ring/50 measured 1.2-1.4:1).
+                                "bg-white/10 text-white hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-[color:var(--solace-ds-text)]",
                             )}
                             size="lg"
                             isLoading={loadingPlan === planId}

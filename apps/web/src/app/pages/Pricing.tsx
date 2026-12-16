@@ -1,4 +1,3 @@
-import { useNavigate } from "react-router-dom";
 import { PublicNav } from "../components/PublicNav";
 import { PublicFooter } from "../components/PublicFooter";
 import { Button } from "../components/ui/button";
@@ -340,7 +339,8 @@ function PaidPlanCard({
             isPopular
               ? // UI-134: the glow animation hides Button's focus ring; add an outline (solid overrides Button's outline-none).
                 "landing-cta-glow bg-gradient-to-r from-[#E91E63] to-[#9C27B0] text-white focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-[color:var(--solace-ds-text)]"
-              : "bg-white/10 text-white hover:bg-white/15",
+              : // UI-146: the non-popular card button only had Button's faint ring/50 (1.2-1.4:1); same outline as popular.
+                "bg-white/10 text-white hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-[color:var(--solace-ds-text)]",
           )}
           size="lg"
           isLoading={loadingPlan === planId}
@@ -354,7 +354,6 @@ function PaidPlanCard({
 }
 
 export function Pricing() {
-  const navigate = useNavigate();
   const [loadingPlan, setLoadingPlan] = useState<string | null>(null);
 
   const handlePaidPlan = async (planId: PlanTier) => {
@@ -381,9 +380,10 @@ export function Pricing() {
     }
   };
 
+  // UI-145: every caller wraps a `<MotionLink to="/signup">`, which already navigates once.
+  // Calling navigate() here as well pushed /signup twice (two history entries). Same as Landing.
   const startTrial = () => {
     localStorage.setItem("selectedPlan", "trial");
-    navigate("/signup");
   };
 
   return (

@@ -263,3 +263,54 @@ describe("UI-136 public footer links", () => {
     expect(css).not.toMatch(/footer\s+a:focus/);
   });
 });
+
+describe('Batch 21 public focus and navigation (UI-145 / UI-146 / UI-147)', () => {
+  it('Pricing hero CTA navigates to /signup exactly once and keeps the trial selection', async () => {
+    const user = userEvent.setup();
+    renderAt('/pricing', <Pricing />);
+    const hero = screen.getAllByRole('link', { name: /Start With 30 Free Minutes/ })[0];
+    await user.click(hero);
+    expect(screen.getByTestId('location')).toHaveTextContent('/signup');
+    expect(navigations.filter((n) => n === '/signup')).toHaveLength(1);
+    expect(localStorage.getItem('selectedPlan')).toBe('trial');
+  });
+
+  it('every Pricing and Landing plan button carries a solid focus outline', () => {
+    for (const [path, el] of [['/pricing', <Pricing />], ['/', <Landing />]] as const) {
+      const { unmount } = renderAt(path, el);
+      const buttons = screen.getAllByRole('button', { name: /Choose Grow|Choose Thrive|Get Started|Start With 30 Free Minutes/ })
+        .filter((b) => b.tagName === 'BUTTON');
+      expect(buttons.length).toBeGreaterThan(0);
+      for (const b of buttons) {
+        expect(b.className).toContain('focus-visible:outline-solid');
+        expect(b.className).toContain('focus-visible:outline-[color:var(--solace-ds-text)]');
+      }
+      unmount();
+    }
+  });
+
+  it('cinematic nav text links, Log In and the menu button use the fixed light outline', async () => {
+    const user = userEvent.setup();
+    renderAt('/about', <PublicNav variant="cinematic" />);
+    const primary = screen.getByRole('navigation', { name: 'Primary' });
+    const links = [...within(primary).getAllByRole('link'), screen.getByRole('link', { name: 'Log In' })];
+    const menu = screen.getByRole('button', { name: 'Open menu' });
+    for (const el of [...links, menu]) expect(el.className).toContain('focus-visible:outline-[#f7f3ff]');
+    await user.click(menu);
+    const menuLinks = screen.getAllByRole('link').filter((a) => !links.includes(a) && a.getAttribute('href') !== '/');
+    expect(menuLinks.length).toBeGreaterThan(0);
+    for (const a of menuLinks) expect(a.className).toContain('focus-visible:outline-[#f7f3ff]');
+  });
+
+  it('About secondary CTA text follows the page text token (readable in light)', () => {
+    renderAt('/about', <About />);
+    const secondary = Array.from(document.querySelectorAll<HTMLAnchorElement>('.solace-landing main a.rounded-full'))
+      .filter((a) => !a.className.includes('landing-cta-glow'));
+    expect(secondary.length).toBeGreaterThan(0);
+    for (const a of secondary) {
+      expect(a.className).toContain('text-[color:var(--solace-ds-text)]/85');
+      expect(a.className).not.toMatch(/(^|\s)text-white\/85(\s|$)/);
+      expect(a.className).not.toMatch(/(^|\s)hover:text-white(\s|$)/);
+    }
+  });
+});

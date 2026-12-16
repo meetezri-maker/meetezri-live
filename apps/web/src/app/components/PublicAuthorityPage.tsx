@@ -50,7 +50,9 @@ function AuthorityLinks({ links }: { links: readonly PublicAuthorityLink[] }) {
           className={`${
             link.primary
               ? "landing-cta-glow inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#E91E63] to-[#9C27B0] px-6 py-3 text-sm font-semibold text-white"
-              : "inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.05] px-6 py-3 text-sm font-medium text-white/85 transition-colors hover:bg-white/[0.09] hover:text-white"
+              : // UI-147: `text-white/85` is not recoloured by the light system (only `.text-white` is), so the label
+                // was white on the light card. The page text token is #f7f3ff in dark (unchanged look) and #101828 in light.
+                "inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.05] px-6 py-3 text-sm font-medium text-[color:var(--solace-ds-text)]/85 transition-colors hover:bg-white/[0.09] hover:text-[color:var(--solace-ds-text)]"
           } ${PUBLIC_CTA_FOCUS}`}
         >
           {link.label}

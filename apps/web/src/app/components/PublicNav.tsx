@@ -18,6 +18,9 @@ import {
 const DEFAULT_NAV_FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-[#6d28d9]";
 
+// UI-146: text links and the menu button in the always-dark cinematic header (same light outline as its CTA).
+const CINEMATIC_TEXT_FOCUS = PUBLIC_CTA_FOCUS_ON_DARK;
+
 // UI-135: motion on the Link itself (one Tab stop). Built from this file's own "react-router" Link.
 const MotionLink = motion.create(Link);
 
@@ -37,7 +40,9 @@ function CinematicNavLink({
       to={to}
       onClick={onClick}
       className={cn(
-        "relative pb-1 transition-colors",
+        // UI-146: the cinematic header stays dark in both appearances; Chrome's tinted ring measured 1.39-1.42:1.
+        "relative rounded-sm pb-1 transition-colors",
+        CINEMATIC_TEXT_FOCUS,
         isActive ? "text-white" : "hover:text-white/95",
       )}
     >
@@ -96,7 +101,7 @@ export function PublicNav({ variant = "default" }: PublicNavProps) {
           <div className="relative z-10 hidden items-center gap-5 lg:flex">
             <Link
               to="/login"
-              className="text-sm text-violet-100/78 transition-colors hover:text-white"
+              className={cn("rounded-sm text-sm text-violet-100/78 transition-colors hover:text-white", CINEMATIC_TEXT_FOCUS)}
             >
               {SITE_NAV_ACTIONS.logIn.label}
             </Link>
@@ -110,7 +115,10 @@ export function PublicNav({ variant = "default" }: PublicNavProps) {
 
           <button
             type="button"
-            className="relative z-10 flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-white/90 lg:hidden"
+            className={cn(
+              "relative z-10 flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-white/90 lg:hidden",
+              CINEMATIC_TEXT_FOCUS,
+            )}
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
             aria-expanded={mobileMenuOpen}
             aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
@@ -123,11 +131,16 @@ export function PublicNav({ variant = "default" }: PublicNavProps) {
           <div className="border-t border-white/[0.06] bg-[#070812]/90 px-4 py-4 backdrop-blur-xl lg:hidden">
             <nav className="flex flex-col gap-3 text-sm text-violet-100/85">
               {SITE_NAV_LINKS.map((item) => (
-                <Link key={item.href} to={item.href} onClick={() => setMobileMenuOpen(false)}>
+                <Link
+                  key={item.href}
+                  to={item.href}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={cn("rounded-sm", CINEMATIC_TEXT_FOCUS)}
+                >
                   {item.label}
                 </Link>
               ))}
-              <Link to="/login" onClick={() => setMobileMenuOpen(false)}>
+              <Link to="/login" onClick={() => setMobileMenuOpen(false)} className={cn("rounded-sm", CINEMATIC_TEXT_FOCUS)}>
                 Log In
               </Link>
               <Link

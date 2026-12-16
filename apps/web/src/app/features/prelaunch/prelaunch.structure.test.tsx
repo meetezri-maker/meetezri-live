@@ -1082,3 +1082,16 @@ describe("pre-launch landing page structure", () => {
     expect(menuCta.className.split(/\s+/)).toContain("scroll-my-2");
   });
 });
+
+describe('FAQ trigger keyboard focus (UI-146)', () => {
+  it('gives every FAQ trigger an inset outline that the card overflow cannot clip', () => {
+    renderPage();
+    const section = document.getElementById('faq') as HTMLElement;
+    for (const item of FAQ.items) {
+      const classes = within(section).getByRole('button', { name: item.question }).className.split(/\s+/);
+      expect(classes).toEqual(
+        expect.arrayContaining(['focus-visible:outline-2', 'focus-visible:-outline-offset-2', 'focus-visible:outline-solid', 'focus-visible:outline-[#f7f3ff]']),
+      );
+    }
+  });
+});

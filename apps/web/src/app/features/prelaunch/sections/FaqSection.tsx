@@ -84,7 +84,10 @@ export function FaqSection() {
                 value={item.id}
                 className="mb-3 overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.03] backdrop-blur-sm last:border-b"
               >
-                <AccordionTrigger className="px-5 py-4 text-left text-[15px] font-semibold text-white transition-colors hover:bg-white/[0.04] hover:no-underline sm:px-6 sm:text-base">
+                {/* UI-146: the shared trigger's outer ring is clipped by the item's overflow-hidden (no visible
+                    change on focus). An inset outline stays inside the card. The card sits on a dark photo in both
+                    appearances, so it uses the fixed light colour of the other prelaunch controls (UI-129). */}
+                <AccordionTrigger className="rounded-2xl px-5 py-4 text-left text-[15px] font-semibold text-white transition-colors hover:bg-white/[0.04] hover:no-underline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-[#f7f3ff] sm:px-6 sm:text-base">
                   {item.question}
                 </AccordionTrigger>
                 <AccordionContent className="px-5 pb-5 sm:px-6">
