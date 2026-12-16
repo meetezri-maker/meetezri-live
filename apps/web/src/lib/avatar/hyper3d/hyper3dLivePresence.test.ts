@@ -5,13 +5,16 @@ import {
   HYPER3D_LIVE_PRESENCE_SPEECH_PROTECTED,
   Hyper3dLivePresence,
   ROMY_LIVE_CORNER_CHANNELS,
+  ROMY_LIVE_DELIVERY_AFFECT,
   ROMY_LIVE_EXPRESSIONS,
   ROMY_LIVE_PRESENCE,
   chooseRomyLiveAffect,
   isHyper3dLivePresenceEnabled,
   type Hyper3dLiveAffect,
   type Hyper3dLivePhase,
+  type Hyper3dLivePresenceSnapshot,
 } from "./hyper3dLivePresence";
+import type { EzriDelivery } from "../../ezri/emotionalDelivery";
 import { EXPRESSIONS_B3, PRESENCE_B3 } from "./hyper3dPresenceReview";
 
 const R2D = 180 / Math.PI;
@@ -549,5 +552,162 @@ describe("Romy live presence — corners around rounded vowels", () => {
     for (const f of frames.filter((x) => (x.input.mouthPucker ?? 0) > 0.25)) {
       expect((f.out.mouthSmileLeft ?? 0) - (f.input.mouthSmileLeft ?? 0)).toBeLessThan(0.12);
     }
+  });
+});
+
+// ───────────────────────────────────────────── Ezri structured delivery
+type DSeg = Seg & { delivery?: EzriDelivery | null; continuation?: boolean; sentiment?: unknown };
+type DFrame = { t: number; seg: DSeg; snap: Hyper3dLivePresenceSnapshot; input: BlendshapePose; out: BlendshapePose };
+
+/** `drive`, with the planner fields the engine factory hands over for the active sentence. */
+function driveDelivery(segs: DSeg[], fps = 60, layer = new Hyper3dLivePresence(7)) {
+  const frames: DFrame[] = [];
+  let t = 0;
+  for (const seg of segs) {
+    const end = t + seg.dur;
+    while (t < end - 1e-9) {
+      const speaking = seg.state === "speaking";
+      const input = speaking ? speechPose(t) : restPose();
+      const r = layer.apply(input, head(), {
+        elapsedSeconds: t, deltaSeconds: 1 / fps, isSpeaking: speaking,
+        isListening: seg.state === "listening" || seg.state === "gap", isThinking: seg.state === "thinking",
+        sentenceText: speaking ? seg.text ?? null : null, sentenceIndex: speaking ? seg.index ?? 0 : null, turnId: seg.turn ?? 1,
+        sentenceSentiment: speaking ? seg.sentiment : undefined,
+        // The factory passes the active sentence's fields even when nothing is speaking.
+        sentenceDelivery: seg.delivery ?? null,
+        sentenceContinuation: seg.continuation === true,
+      });
+      frames.push({ t, seg, snap: layer.snapshot(), input, out: r.pose });
+      t += 1 / fps;
+    }
+  }
+  return frames;
+}
+const lastOf = (frames: DFrame[], index: number) => frames.filter((f) => f.seg.state === "speaking" && f.seg.index === index).at(-1)!;
+const firstOf = (frames: DFrame[], index: number) => frames.find((f) => f.seg.state === "speaking" && f.seg.index === index)!;
+const lead: DSeg[] = [{ state: "listening", dur: 2 }, { state: "thinking", dur: 1 }];
+const HAPPY_TEXT = "That is wonderful news, congratulations!";
+
+describe("Romy live presence — Ezri structured delivery", () => {
+  it("maps every intent to an existing profile; empathy is the concerned profile, reflective stays frontend-only", () => {
+    expect(ROMY_LIVE_DELIVERY_AFFECT).toEqual({
+      neutral: "neutral", warm: "warm", happy: "happy", excited: "excited",
+      empathy: "concerned", sad: "sad", thoughtful: "thoughtful",
+    });
+    for (const affect of Object.values(ROMY_LIVE_DELIVERY_AFFECT)) expect(ROMY_LIVE_EXPRESSIONS[affect]).toBeDefined();
+    expect(Object.values(ROMY_LIVE_DELIVERY_AFFECT)).not.toContain("reflective");
+  });
+
+  it("valid delivery takes precedence over wording and sentiment", () => {
+    const sorrow = driveDelivery([...lead, { state: "speaking", dur: 2.5, text: SORRY, index: 0, delivery: { intent: "warm", intensity: 0.6 } }]);
+    expect(lastOf(sorrow, 0).snap).toMatchObject({ affect: "warm", intensity: 0.6 });
+    const glad = driveDelivery([...lead, {
+      state: "speaking", dur: 2.5, text: HAPPY_TEXT, index: 0,
+      sentiment: { label: "happy", compound: 0.8 }, delivery: { intent: "thoughtful", intensity: 0.7 },
+    }]);
+    expect(lastOf(glad, 0).snap).toMatchObject({ affect: "thoughtful", intensity: 0.7 });
+    // The same sentence without delivery keeps the existing selection.
+    expect(lastOf(driveDelivery([...lead, { state: "speaking", dur: 2.5, text: HAPPY_TEXT, index: 0 }]), 0).snap.affect).toBe("happy");
+  });
+
+  it("intensity scales the existing profile weight, and zero adds none of it", () => {
+    const at = (intensity: number) =>
+      lastOf(driveDelivery([...lead, { state: "speaking", dur: 4, text: PLAIN, index: 0, delivery: { intent: "happy", intensity } }]), 0);
+    const low = at(0.3), high = at(0.9), none = at(0);
+    for (const region of ["brow", "cheek", "mouth"] as const) {
+      expect(high.snap.weights[region].happy).toBeGreaterThan(low.snap.weights[region].happy * 2.5);
+      expect(none.snap.weights[region].happy).toBeLessThan(1e-6);
+    }
+    expect(none.snap.intensity).toBe(0);
+  });
+
+  it("delivery cannot act before its sentence is audible", () => {
+    const frames = driveDelivery([
+      { state: "listening", dur: 2 },
+      { state: "thinking", dur: 1.5, delivery: { intent: "excited", intensity: 1 } },
+      { state: "speaking", dur: 2, text: PLAIN, index: 0, delivery: { intent: "excited", intensity: 1 } },
+    ]);
+    for (const f of frames.filter((x) => x.seg.state !== "speaking")) expect(f.snap.affect).not.toBe("excited");
+    expect(firstOf(frames, 0).snap.affect).toBe("excited");
+  });
+
+  it("a continuation entry keeps its sentence's delivery and selects nothing new", () => {
+    const frames = driveDelivery([
+      ...lead,
+      { state: "speaking", dur: 2, text: PLAIN, index: 0, delivery: { intent: "empathy", intensity: 0.7 } },
+      { state: "speaking", dur: 1, text: "…", index: 1, continuation: true },
+    ]);
+    const kept = frames.filter((f) => f.seg.index === 1);
+    for (const f of kept) expect(f.snap).toMatchObject({ affect: "concerned", intensity: 0.7 });
+  });
+
+  it("a new sentence without delivery uses the fallback, not the previous delivery", () => {
+    const frames = driveDelivery([
+      ...lead,
+      { state: "speaking", dur: 2, text: PLAIN, index: 0, delivery: { intent: "thoughtful", intensity: 0.8 } },
+      { state: "speaking", dur: 2, text: HAPPY_TEXT, index: 1 },
+    ]);
+    expect(lastOf(frames, 1).snap.affect).toBe(chooseRomyLiveAffect(HAPPY_TEXT).affect);
+  });
+
+  it("transitions between delivered intents use the existing gradual blend", () => {
+    const pairs: Array<[EzriDelivery, EzriDelivery]> = [
+      [{ intent: "neutral", intensity: 1 }, { intent: "happy", intensity: 0.8 }],
+      [{ intent: "happy", intensity: 0.8 }, { intent: "excited", intensity: 0.9 }],
+      [{ intent: "empathy", intensity: 0.7 }, { intent: "warm", intensity: 0.6 }],
+      [{ intent: "sad", intensity: 0.6 }, { intent: "thoughtful", intensity: 0.7 }],
+      [{ intent: "excited", intensity: 0.9 }, { intent: "neutral", intensity: 1 }],
+      [{ intent: "empathy", intensity: 0.8 }, { intent: "excited", intensity: 1 }],
+      [{ intent: "warm", intensity: 0.2 }, { intent: "warm", intensity: 1 }],
+    ];
+    for (const [a, b] of pairs) {
+      const frames = driveDelivery([
+        ...lead,
+        { state: "speaking", dur: 2.5, text: PLAIN, index: 0, delivery: a },
+        { state: "speaking", dur: 2.5, text: PLAIN, index: 1, delivery: b },
+      ]);
+      const boundary = frames.indexOf(firstOf(frames, 1));
+      let maxStep = 0, maxCorner = 0;
+      for (let i = boundary - 5; i < boundary + 60; i += 1) {
+        // Face regions. The `head` region weight is the existing per-sentence posture
+        // selector (it switches on every affect change, fallback included); the head
+        // pose itself is smoothed downstream and is not part of this integration.
+        for (const region of ["brow", "lid", "cheek", "mouth"] as const) {
+          for (const affect of Object.keys(ROMY_LIVE_EXPRESSIONS) as Hyper3dLiveAffect[]) {
+            maxStep = Math.max(maxStep, Math.abs(frames[i].snap.weights[region][affect] - frames[i - 1].snap.weights[region][affect]));
+          }
+        }
+        maxCorner = Math.max(maxCorner, Math.abs((frames[i].out.mouthSmileLeft ?? 0) - (frames[i - 1].out.mouthSmileLeft ?? 0) - ((frames[i].input.mouthSmileLeft ?? 0) - (frames[i - 1].input.mouthSmileLeft ?? 0))));
+      }
+      expect(maxStep, `${a.intent}→${b.intent}`).toBeLessThan(0.12);
+      expect(maxCorner, `${a.intent}→${b.intent}`).toBeLessThan(0.12);
+      // The blend begins at the boundary rather than snapping to the new target.
+      const target = ROMY_LIVE_DELIVERY_AFFECT[b.intent];
+      if (target !== ROMY_LIVE_DELIVERY_AFFECT[a.intent] && b.intensity > 0) {
+        expect(frames[boundary].snap.weights.mouth[target]).toBeLessThan(b.intensity * 0.5);
+      }
+    }
+  });
+
+  it("documents existing rules that still shape delivered intents (unchanged by this integration)", () => {
+    // Post-empathy sensitivity: for 12 s after empathy or sad, positive intents are softened.
+    expect(ROMY_LIVE_PRESENCE.sensitiveSeconds).toBe(12);
+    const celebrate = driveDelivery([
+      ...lead,
+      { state: "speaking", dur: 3, text: SORRY, index: 0, delivery: { intent: "empathy", intensity: 0.8 } },
+      { state: "speaking", dur: 2.5, text: "You finally did it!", index: 1, delivery: { intent: "excited", intensity: 1 } },
+      { state: "speaking", dur: 2.5, text: "I'm so happy for you.", index: 2, delivery: { intent: "happy", intensity: 0.9 } },
+    ]);
+    expect(firstOf(celebrate, 1).snap).toMatchObject({ affect: "happy", intensity: 0.75 });
+    expect(firstOf(celebrate, 2).snap.affect).toBe("happy");
+    expect(firstOf(celebrate, 2).snap.intensity).toBeCloseTo(0.72, 6);
+    // Neutral after a feeling relaxes that feeling rather than resetting the face.
+    const relax = driveDelivery([
+      ...lead,
+      { state: "speaking", dur: 2, text: PLAIN, index: 0, delivery: { intent: "warm", intensity: 0.9 } },
+      { state: "speaking", dur: 2, text: PLAIN, index: 1, delivery: { intent: "neutral", intensity: 1 } },
+    ]);
+    expect(firstOf(relax, 1).snap.affect).toBe("warm");
+    expect(firstOf(relax, 1).snap.intensity).toBeLessThanOrEqual(0.6);
   });
 });

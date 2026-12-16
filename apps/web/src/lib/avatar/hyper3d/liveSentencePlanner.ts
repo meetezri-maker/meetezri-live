@@ -3,6 +3,7 @@ import {
   type SpeechPerformancePlan,
 } from "./engine/engine/animation/SpeechPerformancePlan";
 import type { TimedPhoneme } from "./liveAvatarPayload";
+import type { EzriDelivery } from "@/lib/ezri/emotionalDelivery";
 
 /**
  * LIVE SENTENCE PLANNER — Phase 2C Option A.
@@ -68,6 +69,10 @@ export type LiveSentenceChunk = {
   contextTimeAtPlan?: number;
   /** `avatar_data.sentiment` for this sentence, as Ezri sent it (shape not guaranteed). */
   sentiment?: unknown;
+  /** `avatar_data.delivery` for this sentence, already validated. */
+  delivery?: EzriDelivery;
+  /** The chunk's `avatar_data` had no sentence text (streamed continuation or padding). */
+  continuation?: boolean;
 };
 
 export type PlacedSentencePlan = {
@@ -77,6 +82,14 @@ export type PlacedSentencePlan = {
   text: string;
   /** Ezri's per-sentence sentiment, when it sent one (undefined otherwise). */
   sentiment?: unknown;
+  /** Ezri's validated structured delivery for this sentence (undefined otherwise). */
+  delivery?: EzriDelivery;
+  /**
+   * True when this entry was started by audio whose `avatar_data` carried no
+   * sentence text — a streamed sentence's continuation or silence padding — so
+   * it is not a new spoken sentence.
+   */
+  continuation?: boolean;
   /** Response-relative start — where this sentence's local plan is placed. */
   offsetSeconds: number;
   /** Response-relative end. */
@@ -112,6 +125,8 @@ type SentenceAccumulator = {
   identity: string;
   text: string;
   sentiment?: unknown;
+  delivery?: EzriDelivery;
+  continuation: boolean;
   offsetSeconds: number;
   endSeconds: number;
   phonemes: TimedPhoneme[];
@@ -184,6 +199,8 @@ export function createLiveSentencePlanner(deps: { now?: () => number } = {}) {
       identity: sentence.identity,
       text: sentence.text,
       sentiment: sentence.sentiment,
+      delivery: sentence.delivery,
+      continuation: sentence.continuation,
       offsetSeconds: sentence.offsetSeconds,
       endSeconds: sentence.endSeconds,
       localDurationSeconds: sentence.endSeconds - sentence.offsetSeconds,
@@ -246,6 +263,8 @@ export function createLiveSentencePlanner(deps: { now?: () => number } = {}) {
           identity,
           text: chunk.sentence.trim(),
           sentiment: chunk.sentiment ?? undefined,
+          delivery: chunk.delivery ?? undefined,
+          continuation: chunk.continuation === true,
           offsetSeconds: chunk.offsetSeconds,
           endSeconds: chunk.offsetSeconds + chunk.durationSeconds,
           phonemes: [...chunk.phonemes],
@@ -269,6 +288,7 @@ export function createLiveSentencePlanner(deps: { now?: () => number } = {}) {
         open!.chunkKeys.add(chunkKey);
         open!.chunkCount += 1;
         if (open!.sentiment === undefined && chunk.sentiment != null) open!.sentiment = chunk.sentiment;
+        if (open!.delivery === undefined && chunk.delivery != null) open!.delivery = chunk.delivery;
         open!.phonemes.push(...chunk.phonemes);
         open!.endSeconds = Math.max(
           open!.endSeconds,

@@ -3,6 +3,7 @@ import type { Hyper3dAssetId } from "./engine/mappings/avatars/hyper3dAssetSelec
 import { hyper3dGazeCalibration } from "./engine/mappings/avatars/hyper3dCalibration";
 import { HYPER3D_SPEECH_MOUTH_CHANNELS } from "./hyper3dFrameOrchestrator";
 import { getSentimentLabel, readSentimentCompoundRaw } from "../avatarExpressionUtils";
+import type { EzriDelivery, EzriDeliveryIntent } from "../../ezri/emotionalDelivery";
 
 /**
  * ─────────────────────────────────────────────────────────────────────────────
@@ -62,6 +63,10 @@ export type Hyper3dLivePresenceInput = {
   sentenceIndex: number | null;
   /** Ezri's `avatar_data.sentiment` for that sentence, when it sent one. */
   sentenceSentiment?: unknown;
+  /** Ezri's validated structured delivery for that sentence, when it sent one. */
+  sentenceDelivery?: EzriDelivery | null;
+  /** That planner entry came from audio with no sentence text (streamed continuation or padding). */
+  sentenceContinuation?: boolean;
   /** Response turn id from the sentence planner; sentence indices restart per turn. */
   turnId: number;
 };
@@ -429,6 +434,21 @@ function cueAffect(text: string): Hyper3dLiveAffectChoice | null {
   return null;
 }
 
+/**
+ * Ezri's delivery intents → the existing expression profiles. `empathy` is the
+ * compassionate `concerned` profile; `reflective` stays the frontend-only
+ * thinking state and is never selected by Ezri.
+ */
+export const ROMY_LIVE_DELIVERY_AFFECT: Record<EzriDeliveryIntent, Hyper3dLiveAffect> = {
+  neutral: "neutral",
+  warm: "warm",
+  happy: "happy",
+  excited: "excited",
+  empathy: "concerned",
+  sad: "sad",
+  thoughtful: "thoughtful",
+};
+
 export function chooseRomyLiveAffect(text: string | null, sentiment?: unknown): Hyper3dLiveAffectChoice {
   const raw = readSentimentCompoundRaw(sentiment);
   const compound = typeof raw === "number" && Number.isFinite(raw) ? clamp(raw, -1, 1) : null;
@@ -486,6 +506,8 @@ export class Hyper3dLivePresence {
   private sensitiveUntil = -1e9;
   /** A neutral sentence is relaxing the previous feeling rather than resetting it. */
   private carrying = false;
+  /** Turn whose current feeling came from Ezri's structured delivery (null: the fallback chose it). */
+  private structuredTurn: number | null = null;
   private speechMix = new Damped(0);
   /** Recent lip rounding: follows a rounded vowel at once, lets go over ~0.2 s. */
   private roundingHeld = 0;
@@ -569,7 +591,12 @@ export class Hyper3dLivePresence {
     const newSentence = audible && sentenceKey !== "" && sentenceKey !== this.lastSentenceKey;
     if (newSentence) {
       this.lastSentenceKey = sentenceKey;
-      this.selectSentenceAffect(t, input.sentenceText, input.sentenceSentiment);
+      // A continuation piece of a sentence Ezri gave a delivery for keeps that
+      // delivery; it is not a new sentence. Everything else selects as before.
+      const keepsDelivery = input.sentenceContinuation === true && this.structuredTurn === input.turnId;
+      if (!keepsDelivery) {
+        this.selectSentenceAffect(t, input.sentenceText, input.sentenceSentiment, input.sentenceDelivery ?? null, input.turnId);
+      }
     } else if (phase === "thinking") {
       this.setAffect("reflective", 1);
     } else if ((phase === "listening" || phase === "idle") && this.phaseTime > 1) {
@@ -806,9 +833,21 @@ export class Hyper3dLivePresence {
    * (never a reset at the boundary); shortly after empathy or sadness, positive
    * reactions stay gentler (excitement becomes happiness) without being blocked.
    */
-  private selectSentenceAffect(t: number, text: string | null, sentiment: unknown) {
+  private selectSentenceAffect(
+    t: number,
+    text: string | null,
+    sentiment: unknown,
+    delivery: EzriDelivery | null = null,
+    turnId: number | null = null,
+  ) {
     const P = ROMY_LIVE_PRESENCE;
-    const choice = chooseRomyLiveAffect(text, sentiment);
+    // Ezri's structured delivery, when valid, replaces wording + sentiment
+    // inference. The rules below (neutral relaxation, post-empathy gentleness)
+    // apply to both sources unchanged.
+    const choice: Hyper3dLiveAffectChoice = delivery
+      ? { affect: ROMY_LIVE_DELIVERY_AFFECT[delivery.intent], intensity: delivery.intensity }
+      : chooseRomyLiveAffect(text, sentiment);
+    this.structuredTurn = delivery ? turnId : null;
     if (choice.affect === "concerned" || choice.affect === "sad") this.sensitiveUntil = t + P.sensitiveSeconds;
     if (choice.affect === "neutral") {
       const feeling = this.affect !== "neutral" && this.affect !== "reflective" && this.phase === "speaking";

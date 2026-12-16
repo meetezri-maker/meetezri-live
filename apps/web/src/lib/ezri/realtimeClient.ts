@@ -1,6 +1,7 @@
 import type { EzriAudioSource } from "./audio";
 import { looksLikeBase64, sniffMimeFromBytes } from "./audio";
 import { traceRealtimeBinary, traceRealtimeConnect, traceRealtimeJson } from "./realtimeTrace";
+import { parseEzriDelivery, type EzriDelivery } from "./emotionalDelivery";
 
 export type EzriWsStatus = "disconnected" | "connecting" | "connected" | "reconnecting";
 
@@ -38,6 +39,12 @@ export type EzriAvatarData = {
   chunk_index?: number;
   /** Base64 WAV audio bundled with avatar_data (Ezri_Avatar v2 pipeline). */
   audio_b64?: string;
+  /**
+   * Ezri's optional structured emotional delivery for this sentence, already
+   * validated ({@link parseEzriDelivery}). Absent when Ezri sent none or sent
+   * an invalid one.
+   */
+  delivery?: EzriDelivery;
 };
 
 export type EzriRealtimeClientHandlers = {
@@ -305,12 +312,14 @@ export class EzriRealtimeClient {
           (typeof msg.audio_b64 === "string" && msg.audio_b64) ||
           (typeof msg.audioBase64 === "string" && msg.audioBase64) ||
           "";
+        const delivery = parseEzriDelivery(msg.delivery);
         this.handlers.onAvatarData?.({
           sentence: typeof msg.sentence === "string" ? msg.sentence : "",
           phonemes: msg.phonemes,
           sentiment: msg.sentiment,
           chunk_index: typeof msg.chunk_index === "number" ? msg.chunk_index : undefined,
           audio_b64: audioB64 || undefined,
+          ...(delivery ? { delivery } : {}),
         });
         return;
       }

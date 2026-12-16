@@ -15,6 +15,7 @@ import {
   type PendingAvatarDataEntry,
 } from "./pendingAvatarData";
 import { hyper3dTimelineForScheduledChunk } from "./hyper3dChunkTimeline";
+import { Hyper3dLivePresence } from "@/lib/avatar/hyper3d/hyper3dLivePresence";
 
 /**
  * PHASE 2F.2 — PHONEME ASSOCIATION SAFETY.
@@ -340,7 +341,7 @@ function mountSession(options: { hyper3dCommitted: boolean; permissionsGranted?:
   const socket = FakeSocket.last!;
   const settle = () => Promise.all(scheduled);
 
-  return { socket, settle, scheduledItems, handoffs, scheduler, stopSpy, ttsDoneSpy, pendingSize: () => pending.length };
+  return { socket, settle, scheduledItems, handoffs, scheduler, stopSpy, ttsDoneSpy, adapter, pendingSize: () => pending.length };
 }
 
 // ── backend shapes ──────────────────────────────────────────────────────────
@@ -634,5 +635,186 @@ describe("pendingAvatarData pure functions", () => {
     expect(result.method).toBe("existing-fifo");
     expect(result.entry?.data.sentence).toBe("e2inull");
     expect(queue.map((e) => e.data.sentence)).toEqual(["e2i0"]); // bundled left for its own lifecycle
+  });
+});
+
+// ── Ezri structured delivery: wire → pairing → adapter → planner → Romy ─────
+type Session = ReturnType<typeof mountSession>;
+const WARM = { intent: "warm", intensity: 0.6 } as const;
+const EMPATHY = { intent: "empathy", intensity: 0.7 } as const;
+const EXCITED = { intent: "excited", intensity: 0.9 } as const;
+const FLAT = { compound: 0.0, pos: 0.0, neu: 1.0, neg: 0.0 };
+
+/**
+ * Plays the reply as the engine factory does: `isSpeaking` follows the reply's
+ * audio (it stays true across chunk gaps), and at each response time only the
+ * planner's ACTIVE sentence feeds Romy's live presence. `audibleUntil` is the
+ * reply's total scheduled audio.
+ */
+function romyAt(s: Session, responseTimes: number[], audibleUntil: number) {
+  const layer = new Hyper3dLivePresence(7);
+  const zero = { pitch: 0, yaw: 0, roll: 0 };
+  const end = Math.max(...responseTimes);
+  const out = new Map<number, ReturnType<Hyper3dLivePresence["snapshot"]>>();
+  const turnId = s.adapter.getSentencePlannerStats().turnId;
+  for (let t = -1; t <= end + 1e-9; t += 1 / 60) {
+    const active = t >= 0 ? s.adapter.resolveSentencePlanAt(t) : null;
+    layer.apply({}, { head: { ...zero }, neck: { ...zero }, active: true, manualActive: false }, {
+      elapsedSeconds: t + 1, deltaSeconds: 1 / 60, isSpeaking: t >= 0 && t < audibleUntil, isListening: false, isThinking: t < 0,
+      sentenceText: active?.placed.text ?? null,
+      sentenceIndex: active?.placed.index ?? null,
+      sentenceSentiment: active?.placed.sentiment,
+      sentenceDelivery: active?.placed.delivery ?? null,
+      sentenceContinuation: active?.placed.continuation === true,
+      turnId,
+    });
+    for (const r of responseTimes) if (Math.abs(t - r) < 1 / 120) out.set(r, layer.snapshot());
+  }
+  return responseTimes.map((r) => out.get(r)!);
+}
+
+describe("Ezri structured delivery — end to end with mocked avatar_data", () => {
+  it("greeting: delivery stays with the separately sent WAV and selects Romy's expression when it plays", async () => {
+    const s = mountSession({ hyper3dCommitted: true });
+    s.socket.json({ type: "warmup_start" });
+    s.socket.json({ type: "warmup_done" });
+    s.socket.json({ type: "transcription", ai: GREETING });
+    s.socket.json({ type: "avatar_data", chunk_index: 0, sentence: GREETING, phonemes: timed(8), sentiment: SENTIMENT, delivery: WARM });
+    audioStart(s.socket);
+    s.socket.binary(wavBytes(3.2));
+    s.socket.json({ type: "tts_done" });
+    await s.settle();
+    const [greeting] = s.handoffs;
+    expect(greeting.associationMethod).toBe("exact-index");
+    expect(greeting.chunk.delivery).toEqual(WARM);
+    expect(greeting.chunk.continuation).toBe(false);
+    expect(s.adapter.resolveSentencePlanAt(1)?.placed.delivery).toEqual(WARM);
+    const [before, during] = romyAt(s, [-0.5, 1], 3.2);
+    expect(before.affect).not.toBe("warm");
+    expect(during).toMatchObject({ affect: "warm", intensity: 0.6 });
+  });
+
+  it("silence check-in with embedded audio is a new sentence with its own delivery", async () => {
+    const s = mountSession({ hyper3dCommitted: true });
+    sendGreeting(s.socket);
+    await s.settle();
+    s.socket.json({ type: "step", status: "checking in", message: "…" });
+    s.socket.json({ type: "transcription", ai: "Still with me?" });
+    audioStart(s.socket);
+    s.socket.json({ type: "avatar_data", chunk_index: 0, sentence: "Still with me?", phonemes: timed(6), sentiment: SENTIMENT, audio_b64: wavBase64(1.2), delivery: EMPATHY });
+    s.socket.json({ type: "tts_done" });
+    await s.settle();
+    const checkIn = s.handoffs[1];
+    expect(checkIn.associationMethod).toBe("bundled");
+    expect(checkIn.chunk).toMatchObject({ delivery: EMPATHY, continuation: false });
+    expect(checkIn.result.accepted).toBe(true);
+    expect(romyAt(s, [0.6], 1.2)[0]).toMatchObject({ affect: "concerned", intensity: 0.7 });
+  });
+
+  it("batch: queued sentences keep their own intents, padding selects nothing, and playback order decides", async () => {
+    const s = mountSession({ hyper3dCommitted: true });
+    sendGreeting(s.socket);
+    await s.settle();
+    s.socket.json({ type: "transcription", user: "I got the job!" });
+    s.socket.json({ type: "step", status: "speaking", message: "Synthesizing audio..." });
+    audioStart(s.socket);
+    // Both sentences and their padding arrive before the first is audible.
+    s.socket.json({ type: "avatar_data", chunk_index: 0, sentence: "That is wonderful.", phonemes: timed(5), sentiment: SENTIMENT, audio_b64: wavBase64(1.6), delivery: EXCITED });
+    s.socket.json({ type: "avatar_data", chunk_index: 1, sentence: "", phonemes: [], sentiment: FLAT, audio_b64: wavBase64(0.1) });
+    s.socket.json({ type: "avatar_data", chunk_index: 2, sentence: "Take a moment to enjoy it.", phonemes: timed(6), sentiment: SENTIMENT, audio_b64: wavBase64(1.8), delivery: WARM });
+    s.socket.json({ type: "avatar_data", chunk_index: 3, sentence: "Tell me how it happened.", phonemes: timed(6), sentiment: SENTIMENT, audio_b64: wavBase64(1.6) });
+    s.socket.json({ type: "tts_done" });
+    await s.settle();
+    const reply = s.handoffs.slice(1);
+    expect(reply.map((h) => h.chunk.delivery)).toEqual([EXCITED, null, WARM, null]);
+    expect(reply.map((h) => h.chunk.continuation)).toEqual([false, true, false, false]);
+    expect(reply[1].result).toMatchObject({ accepted: false, reason: "no-phonemes" }); // padding never plans
+    const [first, second, third] = romyAt(s, [0.8, 2.6, 4.2], 5.1);
+    expect(first).toMatchObject({ affect: "excited", intensity: 0.9 }); // WARM, queued, does not leak in
+    expect(second).toMatchObject({ affect: "warm", intensity: 0.6 });
+    // No delivery → the existing fallback: this wording is neutral, and Candidate D's
+    // neutral carry-over relaxes the previous feeling rather than resetting it.
+    expect(s.adapter.getSentencePlans()[2].delivery).toBeUndefined();
+    expect(third.affect).toBe("warm");
+    expect(third.intensity).toBeLessThan(0.6);
+  });
+
+  it("streaming: continuation pieces and padding keep the sentence's intent without a reselection", async () => {
+    const s = mountSession({ hyper3dCommitted: true });
+    sendGreeting(s.socket);
+    await s.settle();
+    s.socket.json({ type: "transcription", user: "It's been a hard month." });
+    audioStart(s.socket, "pcm_s16le");
+    s.socket.json({ type: "avatar_data", chunk_index: 0, sentence: "I'm so sorry it has been this hard.", phonemes: timed(7), sentiment: SENTIMENT, audio_b64: pcmBase64(0.6), delivery: EMPATHY });
+    s.socket.json({ type: "avatar_data", chunk_index: 1, sentence: "", phonemes: [], sentiment: FLAT, audio_b64: pcmBase64(0.6) });
+    s.socket.json({ type: "avatar_data", chunk_index: 2, sentence: "", phonemes: [], sentiment: FLAT, audio_b64: pcmBase64(0.25) });
+    s.socket.json({ type: "avatar_data", chunk_index: 3, sentence: "Thank you for telling me.", phonemes: timed(5), sentiment: SENTIMENT, audio_b64: pcmBase64(0.8) });
+    s.socket.json({ type: "tts_done" });
+    await s.settle();
+    const reply = s.handoffs.slice(1);
+    expect(reply.map((h) => h.chunk.delivery)).toEqual([EMPATHY, null, null, null]);
+    expect(reply.map((h) => h.chunk.continuation)).toEqual([false, true, true, false]);
+    expect(reply.map((h) => h.result.accepted)).toEqual([true, false, false, true]);
+    const plans = s.adapter.getSentencePlans();
+    expect(plans.map((p) => p.delivery)).toEqual([EMPATHY, undefined]);
+    // 0.9 s and 1.3 s are continuation audio and padding: no planner sentence is
+    // active, so nothing is reselected and the empathy expression holds.
+    const span = romyAt(s, [0.3, 0.9, 1.3], 2.25);
+    for (const snap of span) expect(snap).toMatchObject({ affect: "concerned", intensity: 0.7 });
+  });
+
+  it("malformed delivery on the wire is dropped and speech carries on with the fallback", async () => {
+    const s = mountSession({ hyper3dCommitted: true });
+    sendGreeting(s.socket);
+    await s.settle();
+    audioStart(s.socket);
+    s.socket.json({ type: "avatar_data", chunk_index: 0, sentence: "Tell me a little more about your week.", phonemes: timed(6), sentiment: SENTIMENT, audio_b64: wavBase64(1.6), delivery: { intent: "joyful", intensity: "0.9" } });
+    s.socket.json({ type: "avatar_data", chunk_index: 1, sentence: "I'm listening.", phonemes: timed(4), sentiment: SENTIMENT, audio_b64: wavBase64(1), delivery: { intent: "warm", intensity: null } });
+    s.socket.json({ type: "tts_done" });
+    await s.settle();
+    expect(s.scheduledItems.slice(1).map((i) => i.avatarData && "delivery" in i.avatarData)).toEqual([false, false]);
+    expect(s.handoffs.slice(1).map((h) => h.result.accepted)).toEqual([true, true]);
+  });
+
+  it("interrupt, a new reply reusing chunk_index 0, and a new connection status cannot reuse stale delivery", async () => {
+    const s = mountSession({ hyper3dCommitted: true });
+    sendGreeting(s.socket);
+    await s.settle();
+    // Reply 1: metadata with delivery whose audio never plays (interrupted).
+    s.socket.json({ type: "transcription", ai: "A" });
+    s.socket.json({ type: "avatar_data", chunk_index: 0, sentence: "A", phonemes: timed(4), sentiment: SENTIMENT, delivery: EXCITED });
+    s.socket.json({ type: "interrupt" });
+    audioStart(s.socket);
+    s.socket.binary(wavBytes(1));
+    await s.settle();
+    expect(s.handoffs[1].chunk.delivery).toBeNull();
+    // Reply 2 (bundled, chunk_index 0 with delivery), then reply 3 reuses index 0 without.
+    s.socket.json({ type: "transcription", user: "next" });
+    audioStart(s.socket);
+    s.socket.json({ type: "avatar_data", chunk_index: 0, sentence: "First.", phonemes: timed(4), sentiment: SENTIMENT, audio_b64: wavBase64(1), delivery: WARM });
+    s.socket.json({ type: "tts_done" });
+    await s.settle();
+    s.socket.json({ type: "transcription", user: "again" });
+    audioStart(s.socket);
+    s.socket.json({ type: "avatar_data", chunk_index: 0, sentence: "Second.", phonemes: timed(4), sentiment: SENTIMENT, audio_b64: wavBase64(1) });
+    s.socket.json({ type: "tts_done" });
+    await s.settle();
+    expect(s.handoffs.slice(2).map((h) => h.chunk.delivery)).toEqual([WARM, null]);
+    expect(s.adapter.getSentencePlans().map((p) => p.delivery)).toEqual([undefined]);
+    // Reconnect: metadata left over from the dropped socket never pairs with audio on the new one.
+    s.socket.json({ type: "transcription", ai: "B" });
+    s.socket.json({ type: "avatar_data", chunk_index: 0, sentence: "B", phonemes: timed(4), sentiment: SENTIMENT, delivery: EMPATHY });
+    const dropped = s.socket;
+    vi.useFakeTimers();
+    dropped.onclose?.();
+    vi.advanceTimersByTime(1000);
+    vi.useRealTimers();
+    const reconnected = FakeSocket.last!;
+    expect(reconnected).not.toBe(dropped);
+    reconnected.onopen?.();
+    audioStart(reconnected);
+    reconnected.binary(wavBytes(1));
+    await s.settle();
+    expect(s.handoffs.at(-1)!.chunk.delivery).toBeNull();
   });
 });

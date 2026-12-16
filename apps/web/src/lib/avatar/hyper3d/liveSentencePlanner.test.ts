@@ -239,3 +239,45 @@ describe("per-sentence planning — turn lifecycle", () => {
     expect(planner.getStats().leadTimesMs).toEqual([-12]);
   });
 });
+
+describe("per-sentence planning — Ezri structured delivery", () => {
+  it("each sentence keeps its own delivery; a queued sentence cannot change the one being spoken", () => {
+    const planner = createLiveSentencePlanner();
+    planner.addScheduledChunk({ ...chunk(SENTENCE_A, 0, 0, 2), delivery: { intent: "empathy", intensity: 0.7 } });
+    planner.addScheduledChunk({ ...chunk(SENTENCE_B, 1, 2, 2), delivery: { intent: "excited", intensity: 1 } });
+    planner.addScheduledChunk(chunk(SENTENCE_C, 2, 4, 1.5));
+    expect(planner.resolveAt(1)?.placed.delivery).toEqual({ intent: "empathy", intensity: 0.7 });
+    expect(planner.resolveAt(3)?.placed.delivery).toEqual({ intent: "excited", intensity: 1 });
+    expect(planner.resolveAt(4.5)?.placed.delivery).toBeUndefined();
+  });
+
+  it("a later chunk of the same sentence keeps the first delivery and fills one that was missing", () => {
+    const planner = createLiveSentencePlanner();
+    planner.addScheduledChunk({ ...chunk(SENTENCE_A, 0, 0, 1), delivery: { intent: "warm", intensity: 0.5 } });
+    planner.addScheduledChunk({ ...chunk(SENTENCE_A, 1, 1, 1), delivery: { intent: "sad", intensity: 0.9 } });
+    expect(planner.resolveAt(1.5)?.placed.delivery).toEqual({ intent: "warm", intensity: 0.5 });
+    const late = createLiveSentencePlanner();
+    late.addScheduledChunk(chunk(SENTENCE_A, 0, 0, 1));
+    late.addScheduledChunk({ ...chunk(SENTENCE_A, 1, 1, 1), delivery: { intent: "warm", intensity: 0.5 } });
+    expect(late.resolveAt(0.5)?.placed.delivery).toEqual({ intent: "warm", intensity: 0.5 });
+  });
+
+  it("marks entries opened by text-less audio as continuations", () => {
+    const planner = createLiveSentencePlanner();
+    planner.addScheduledChunk(chunk(SENTENCE_A, 0, 0, 1));
+    planner.addScheduledChunk({ ...chunk("…", 1, 1, 1), continuation: true });
+    expect(planner.resolveAt(0.5)?.placed.continuation).toBe(false);
+    expect(planner.resolveAt(1.5)?.placed.continuation).toBe(true);
+  });
+
+  it("a new turn and a cancel drop every queued delivery", () => {
+    const planner = createLiveSentencePlanner();
+    planner.addScheduledChunk({ ...chunk(SENTENCE_A, 0, 0, 2), delivery: { intent: "happy", intensity: 0.8 } });
+    planner.beginTurn();
+    planner.addScheduledChunk(chunk(SENTENCE_B, 0, 0, 2)); // the same chunk index, reused by the next reply
+    expect(planner.resolveAt(1)?.placed.delivery).toBeUndefined();
+    planner.addScheduledChunk({ ...chunk(SENTENCE_C, 1, 2, 2), delivery: { intent: "sad", intensity: 0.4 } });
+    planner.cancel();
+    expect(planner.resolveAt(3)).toBeNull();
+  });
+});

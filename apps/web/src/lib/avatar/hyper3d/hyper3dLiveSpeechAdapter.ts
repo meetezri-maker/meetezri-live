@@ -1,4 +1,5 @@
 import type { AvatarPhonemeTimeline } from "../avatarMorphTypes";
+import type { EzriDelivery } from "@/lib/ezri/emotionalDelivery";
 import { createLiveSentencePlanner } from "./liveSentencePlanner";
 import type { LiveAvatarPayload } from "./liveAvatarPayload";
 import type { BlendshapePose } from "./engine/types/facialAnimation";
@@ -103,6 +104,10 @@ export type Hyper3dScheduledChunk = {
   audioFormat?: string | null;
   /** Diagnostics: the backend bundled this chunk's audio inside `avatar_data`. */
   audioB64Present?: boolean;
+  /** Ezri's validated structured emotional delivery for this audio's sentence. */
+  delivery?: EzriDelivery | null;
+  /** `avatar_data` with no sentence text: streamed continuation piece or silence padding. */
+  continuation?: boolean;
 };
 
 /**
@@ -1818,6 +1823,8 @@ export function createHyper3dLiveSpeechAdapter(deps: Hyper3dLiveAdapterDeps) {
           audibleStartContextTime: chunk.audioContextStartTime,
           contextTimeAtPlan: deps.getContextTime() ?? contextTimeAtAppend,
           sentiment: chunk.timeline?.sentiment,
+          delivery: chunk.delivery ?? undefined,
+          continuation: chunk.continuation === true,
         });
         activeChunkStartContextTime = chunk.audioContextStartTime;
         diagnostics.latestChunk = {
