@@ -1,6 +1,7 @@
 import { useMemo, useState, useEffect } from "react";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
+import { PasswordVisibilityToggle } from "../components/ui/password-visibility-toggle";
 import { Link, useNavigate } from "react-router-dom";
 import {
   Loader2,
@@ -290,6 +291,7 @@ function LoginAuthPanel({
   setIsLoading,
 }: LoginAuthPanelProps) {
   const [showPassword, setShowPassword] = useState(false);
+  const [showKnowledgeCode, setShowKnowledgeCode] = useState(false);
 
   return (
     <>
@@ -581,13 +583,23 @@ function LoginAuthPanel({
                         aria-hidden
                         />
                         <Input
-                        type="password"
+                        id="login-knowledge-code"
+                        type={showKnowledgeCode ? "text" : "password"}
+                        showPasswordToggle={false}
+                        aria-label="PIN or security answer"
                         value={knowledgeCode}
                         onChange={(e) => setKnowledgeCode(e.target.value)}
                         placeholder={
                         knowledgeEmailEnabled ? "PIN/answer not required" : "Enter PIN or answer"
                         }
-                        className={cn(glassInput, "pl-11")}
+                        className={cn(glassInput, "pl-11 pr-11")}
+                        />
+                        {/* UI-144: replaces the shared Input's tabIndex={-1} toggle; same look as the password toggle above. */}
+                        <PasswordVisibilityToggle
+                        visible={showKnowledgeCode}
+                        onToggle={() => setShowKnowledgeCode((v) => !v)}
+                        controls="login-knowledge-code"
+                        className="z-[1] w-11 rounded-r-xl text-violet-200/70 hover:text-violet-100 focus-visible:outline-violet-200"
                         />
                         </div>
                         

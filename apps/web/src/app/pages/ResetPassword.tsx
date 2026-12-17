@@ -1,5 +1,6 @@
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
+import { PasswordVisibilityToggle } from "../components/ui/password-visibility-toggle";
 import { Card } from "../components/ui/card";
 import { Label } from "../components/ui/label";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -15,6 +16,8 @@ export function ResetPassword() {
   const location = useLocation();
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
   const [isAdminReset, setIsAdminReset] = useState(false);
@@ -151,31 +154,52 @@ export function ResetPassword() {
             <form onSubmit={handleSubmit} className="space-y-6">
               <div className="space-y-2">
                 <Label htmlFor="password">New Password</Label>
-                <Input
-                  id="password"
-                  type="password"
-                  placeholder="••••••••"
-                  className="bg-input-background"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                  disabled={isLoading || isProcessing}
-                />
+                {/* UI-144: page-local toggle (the shared Input's toggle is tabIndex={-1}). */}
+                <div className="relative">
+                  <Input
+                    id="password"
+                    type={showPassword ? "text" : "password"}
+                    showPasswordToggle={false}
+                    placeholder="••••••••"
+                    className="bg-input-background pr-10"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                    disabled={isLoading || isProcessing}
+                  />
+                  <PasswordVisibilityToggle
+                    visible={showPassword}
+                    onToggle={() => setShowPassword((v) => !v)}
+                    controls="password"
+                    disabled={isLoading || isProcessing}
+                    className="text-muted-foreground hover:text-foreground focus-visible:outline-current"
+                  />
+                </div>
                 <PasswordStrengthMeter password={password} />
               </div>
               
               <div className="space-y-2">
                 <Label htmlFor="confirmPassword">Confirm New Password</Label>
-                <Input
-                  id="confirmPassword"
-                  type="password"
-                  placeholder="••••••••"
-                  className="bg-input-background"
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  required
-                  disabled={isLoading || isProcessing}
-                />
+                <div className="relative">
+                  <Input
+                    id="confirmPassword"
+                    type={showConfirmPassword ? "text" : "password"}
+                    showPasswordToggle={false}
+                    placeholder="••••••••"
+                    className="bg-input-background pr-10"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    required
+                    disabled={isLoading || isProcessing}
+                  />
+                  <PasswordVisibilityToggle
+                    visible={showConfirmPassword}
+                    onToggle={() => setShowConfirmPassword((v) => !v)}
+                    controls="confirmPassword"
+                    disabled={isLoading || isProcessing}
+                    className="text-muted-foreground hover:text-foreground focus-visible:outline-current"
+                  />
+                </div>
               </div>
               
               <Button type="submit" className="w-full" disabled={isLoading || isProcessing}>

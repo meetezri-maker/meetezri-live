@@ -369,3 +369,32 @@ describe('Login focus outlines and text contrast (UI-143)', () => {
     expect(screen.getByText(/Don.t have an account\?/)).toHaveClass('text-violet-200/80');
   });
 });
+
+describe('Login PIN/answer visibility toggle in the knowledge step (UI-144)', () => {
+  it('is a named, keyboard-reachable button that reveals and hides the code without submitting', async () => {
+    getKnowledgeTwoFactorStatus.mockResolvedValue({ enabled: true, email_code_enabled: false });
+    renderLogin();
+    await submitCredentials();
+    const field = await screen.findByPlaceholderText('Enter PIN or answer');
+    expect(field).toHaveAttribute('type', 'password');
+    expect(field).toHaveAccessibleName('PIN or security answer');
+
+    const user = userEvent.setup();
+    await user.type(field, '4321');
+    await user.tab();
+    const toggle = screen.getByRole('button', { name: 'Show password' });
+    expect(document.activeElement).toBe(toggle);
+    expect(toggle).toHaveAttribute('type', 'button');
+    expect(toggle).toHaveAttribute('aria-controls', field.id);
+    expect(toggle).not.toHaveAttribute('tabindex', '-1');
+    expect(toggle.className.split(/\s+/)).toEqual(expect.arrayContaining(['w-11', 'focus-visible:outline-2', 'focus-visible:outline-violet-200']));
+
+    await user.keyboard('{Enter}');
+    expect(field).toHaveAttribute('type', 'text');
+    expect(screen.getByRole('button', { name: 'Hide password' })).toBe(toggle);
+    await user.keyboard(' ');
+    expect(field).toHaveAttribute('type', 'password');
+    expect(field).toHaveValue('4321');
+    expect(signInWithPassword).toHaveBeenCalledTimes(1);
+  });
+});

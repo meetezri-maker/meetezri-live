@@ -6,6 +6,7 @@ import { ArrowRight, Shield, Crown, Building2, Users, Home, ArrowLeft, Lock } fr
 import { BrandLogo } from "../../components/BrandLogo";
 import { Card } from "../../components/ui/card";
 import { Input } from "../../components/ui/input";
+import { PasswordVisibilityToggle } from "../../components/ui/password-visibility-toggle";
 import { Label } from "../../components/ui/label";
 import { FloatingElement } from "../../components/FloatingElement";
 import { toast } from "sonner";
@@ -90,6 +91,7 @@ export function AdminLogin() {
   }, []);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [selectedRole, setSelectedRole] = useState<RoleOption | null>(null);
   const [step, setStep] = useState<"role" | "credentials" | "mfa">("role");
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -417,9 +419,23 @@ export function AdminLogin() {
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: index * 0.1 }}
               >
+                {/* UI-148: the card was click-only (a div), so keyboard users could not reach the credentials step.
+                    Same handler; Enter and Space activate it like a button. */}
                 <Card
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`Select role: ${role.name}`}
                   onClick={() => handleRoleSelect(role)}
-                  className={cn(adminCard, "cursor-pointer p-6 transition-all duration-300")}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      handleRoleSelect(role);
+                    }
+                  }}
+                  className={cn(
+                    adminCard,
+                    "cursor-pointer p-6 transition-all duration-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-[color:var(--admin-text)]",
+                  )}
                 >
                   <div
                     className="mb-4 flex h-14 w-14 items-center justify-center rounded-xl shadow-[inset_0_1px_0_rgba(255,255,255,0.15)]"
@@ -476,15 +492,25 @@ export function AdminLogin() {
                   <div className="flex items-center justify-between">
                     <Label htmlFor="password">Password</Label>
                   </div>
-                  <Input
-                    id="password"
-                    type="password"
-                    placeholder="Enter admin password"
-                    className={adminInput}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    required
-                  />
+                  {/* UI-144: page-local toggle (the shared Input's toggle is tabIndex={-1}). */}
+                  <div className="relative">
+                    <Input
+                      id="password"
+                      type={showPassword ? "text" : "password"}
+                      showPasswordToggle={false}
+                      placeholder="Enter admin password"
+                      className={cn(adminInput, "pr-10")}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      required
+                    />
+                    <PasswordVisibilityToggle
+                      visible={showPassword}
+                      onToggle={() => setShowPassword((v) => !v)}
+                      controls="password"
+                      className="rounded-r-xl text-[var(--admin-text-muted)] hover:text-[var(--admin-text)] focus-visible:outline-[color:var(--admin-text)]"
+                    />
+                  </div>
                 </motion.div>
 
               <motion.div
