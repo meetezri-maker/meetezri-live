@@ -332,12 +332,15 @@ export function Challenges() {
           transition={{ delay: 0.3 }}
           className="mb-6"
         >
-          <div className="flex gap-2 border-b border-border">
+          {/* UI-149: at 320px the three tabs were 33px wider than the column, so all of <main> scrolled sideways.
+              The row now scrolls on its own (scrollbar hidden, as on Community); it is unchanged wherever it fits.
+              The inset outline keeps keyboard focus visible inside the scroller. */}
+          <div className="flex gap-2 overflow-x-auto border-b border-border [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {(["all", "active", "completed"] as const).map((tab) => (
               <button
                 key={tab}
                 onClick={() => setActiveTab(tab)}
-                className={`px-4 py-2 font-medium transition-colors relative capitalize ${
+                className={`shrink-0 whitespace-nowrap px-4 py-2 font-medium transition-colors relative capitalize focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-current ${
                   activeTab === tab
                     ? "text-primary"
                     : "text-muted-foreground hover:text-foreground"

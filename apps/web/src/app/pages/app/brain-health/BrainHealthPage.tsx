@@ -1232,7 +1232,7 @@ export function BrainHealthPage() {
                     <button
                       type="button"
                       onClick={showReturnLine}
-                      className="brain-health-btn-secondary inline-flex min-h-11 items-center rounded-full border border-[color:var(--border)] bg-[var(--card-soft)] px-6 py-2.5 text-sm font-medium text-[var(--text-secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/40 [html[data-ezri-theme=dark]_&]:border-white/[0.1] [html[data-ezri-theme=dark]_&]:bg-white/[0.04] [html[data-ezri-theme=dark]_&]:text-zinc-300"
+                      className="brain-health-btn-secondary inline-flex min-h-11 items-center rounded-full border border-[color:var(--border)] bg-[var(--card-soft)] px-6 py-2.5 text-sm font-medium text-[var(--text-secondary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-current [html[data-ezri-theme=dark]_&]:border-white/[0.1] [html[data-ezri-theme=dark]_&]:bg-white/[0.04] [html[data-ezri-theme=dark]_&]:text-zinc-300"
                     >
                       Return later
                     </button>
@@ -1350,7 +1350,7 @@ export function BrainHealthPage() {
                   whileHover={reducedMotion ? undefined : { scale: 1.02 }}
                   whileTap={reducedMotion ? undefined : { scale: 0.98 }}
                   onClick={showReturnLine}
-                  className="brain-health-btn-secondary inline-flex min-h-11 items-center rounded-full border border-[color:var(--border)] bg-[var(--card-soft)] px-6 py-2.5 text-sm font-medium text-[var(--text-secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/40 [html[data-ezri-theme=dark]_&]:border-white/[0.1] [html[data-ezri-theme=dark]_&]:bg-white/[0.04] [html[data-ezri-theme=dark]_&]:text-zinc-300"
+                  className="brain-health-btn-secondary inline-flex min-h-11 items-center rounded-full border border-[color:var(--border)] bg-[var(--card-soft)] px-6 py-2.5 text-sm font-medium text-[var(--text-secondary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-current [html[data-ezri-theme=dark]_&]:border-white/[0.1] [html[data-ezri-theme=dark]_&]:bg-white/[0.04] [html[data-ezri-theme=dark]_&]:text-zinc-300"
                 >
                   Return later
                 </motion.button>

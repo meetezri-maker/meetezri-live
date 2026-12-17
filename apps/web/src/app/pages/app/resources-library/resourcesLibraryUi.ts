@@ -220,7 +220,11 @@ export const resourcesArticleShell = cn(
   "overflow-hidden rounded-[1.4rem] border border-white/[0.07]",
   "bg-[linear-gradient(180deg,rgba(16,16,36,0.98)_0%,rgba(9,9,22,0.99)_100%)]",
   "shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_0_40px_-16px_rgba(139,92,246,0.12),0_20px_56px_-32px_rgba(0,0,0,0.75)]",
-  `${light}:border-[color:var(--border)] ${light}:bg-white ${light}:shadow-[var(--solace-card-shadow)]`
+  `${light}:border-[color:var(--border)] ${light}:bg-white ${light}:shadow-[var(--solace-card-shadow)]`,
+  // UI-151: `bg-white` only sets background-color; the dark gradient above is a background-image and kept painting
+  // over it, so the light article body stayed dark with light-theme (navy/grey) text. Drop the image in light.
+  // Written literally: Tailwind's scanner cannot see classes composed from the `${light}` template.
+  "[html[data-ezri-theme=light]_&]:bg-none [html[data-theme=light]_&]:bg-none"
 );
 
 export const resourcesArticleTitle = cn(

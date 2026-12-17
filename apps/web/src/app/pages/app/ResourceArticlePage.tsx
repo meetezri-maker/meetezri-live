@@ -209,7 +209,11 @@ export function ResourceArticlePage() {
           <header
             className={cn(
               "relative overflow-hidden border-b border-white/[0.06] px-6 py-8 sm:px-10 sm:py-10",
-              atmosphere.visualBg
+              atmosphere.visualBg,
+              // UI-151: this hero stays dark in both appearances, but the light system recolours the title and summary
+              // through var(--text-primary) / var(--text-muted) (navy / grey on dark). Scope the dark-appearance values here.
+              "[html[data-ezri-theme=light]_&]:[--text-primary:rgba(244,244,245,0.96)] [html[data-ezri-theme=light]_&]:[--text-muted:rgba(161,161,170,0.88)]",
+              "[html[data-theme=light]_&]:[--text-primary:rgba(244,244,245,0.96)] [html[data-theme=light]_&]:[--text-muted:rgba(161,161,170,0.88)]"
             )}
           >
             <div className={cn("pointer-events-none absolute inset-0", atmosphere.radialGlow)} aria-hidden />

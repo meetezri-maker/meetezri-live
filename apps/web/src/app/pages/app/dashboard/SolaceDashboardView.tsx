@@ -271,7 +271,11 @@ function RightRailContent({
         </div>
       </SolacePanel>
 
-      <Link to="/app/brain-health" className="block focus-visible:outline-none">
+      {/* UI-150: `outline-none` had no replacement, so the card showed no keyboard focus in either appearance. */}
+      <Link
+        to="/app/brain-health"
+        className="block rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-current"
+      >
         <SolacePanel
           glow="violet"
           className="relative overflow-hidden p-5 transition-[transform,box-shadow] duration-500 hover:-translate-y-0.5 hover:shadow-[0_0_40px_rgba(88,28,135,0.25)]"

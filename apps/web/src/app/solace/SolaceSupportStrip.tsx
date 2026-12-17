@@ -45,7 +45,9 @@ export function SolaceSupportStrip({ getSupportSlot, className }: SolaceSupportS
             key={to}
             to={to}
             className={cn(
-              "talk-it-out-support-link rounded-xl border border-white/[0.06] bg-black/25 px-3 py-3 text-center text-xs font-medium text-[var(--solace-text)] transition-all duration-500 hover:border-violet-400/25 hover:shadow-[var(--solace-glow-purple)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/35",
+              "talk-it-out-support-link rounded-xl border border-white/[0.06] bg-black/25 px-3 py-3 text-center text-xs font-medium text-[var(--solace-text)] transition-all duration-500 hover:border-violet-400/25 hover:shadow-[var(--solace-glow-purple)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-current",
+              // UI-150: the light theme forces `box-shadow: none !important` on these links (talk-it-out-ui.css), which removed
+              // the old ring entirely. An outline in the label colour is unaffected and contrasts in both appearances.
               danger && "talk-it-out-support-link--danger hover:border-rose-500/30 hover:shadow-[0_0_28px_rgba(190,18,60,0.18)]"
             )}
           >
